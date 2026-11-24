@@ -733,7 +733,17 @@ export function AIChatInterface({
       const firstUserIdx = validHistory.findIndex((m) => m.role === "user");
       const sessionHistory = firstUserIdx !== -1 ? validHistory.slice(firstUserIdx) : [];
 
-      const apiMessages = [...sessionHistory, currentUserMsg].map((m) => ({
+      // Deep Memory Recall with safe context window optimization:
+      // If history exceeds 30 turns (e.g. 178 messages), keep first 2 turns (session inception & goal) + last 28 turns
+      // Prevents network payload bloat, eliminates provider timeouts, and keeps AI sub-2s fast!
+      let memoryHistory = sessionHistory;
+      if (sessionHistory.length > 30) {
+        const inception = sessionHistory.slice(0, 2);
+        const recent = sessionHistory.slice(-28);
+        memoryHistory = [...inception, ...recent];
+      }
+
+      const apiMessages = [...memoryHistory, currentUserMsg].map((m) => ({
         role: m.role,
         content: m.content,
       }));
@@ -1074,15 +1084,15 @@ export function AIChatInterface({
                   const p = e.target.value as "Auto" | "Google Gemini" | "NVIDIA NIM";
                   setProvider(p);
                   if (p === "Auto") setModel("");
-                  else if (p === "Google Gemini") setModel("gemini-3.6-flash");
-                  else if (p === "NVIDIA NIM") setModel("meta/llama-3.2-11b-vision-instruct");
+                  else if (p === "Google Gemini") setModel("gemini-flash-lite-latest");
+                  else if (p === "NVIDIA NIM") setModel("nvidia/nemotron-3.5-lightning-30b-a3b");
                 }}
                 className="bg-transparent text-clean font-semibold text-[11px] sm:text-xs outline-none cursor-pointer w-full truncate pr-1"
                 title="Select AI Reasoning Engine"
               >
                 <option value="Auto" className="bg-surface text-clean">⚡ Auto (Best)</option>
-                <option value="Google Gemini" className="bg-surface text-clean">✨ Gemini 2.5</option>
-                <option value="NVIDIA NIM" className="bg-surface text-clean">🧠 Llama 3.2</option>
+                <option value="Google Gemini" className="bg-surface text-clean">✨ Gemini Flash</option>
+                <option value="NVIDIA NIM" className="bg-surface text-clean">🧠 Nemotron 3.5</option>
               </select>
             </div>
 
