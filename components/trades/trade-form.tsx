@@ -18,6 +18,7 @@ import {
   Zap,
   AlertTriangle,
   RefreshCw,
+  KeyRound,
 } from "lucide-react";
 import {
   MarketType,
@@ -32,6 +33,12 @@ import { ScreenshotPaste } from "./screenshot-paste";
 import { StrategySelector, StrategyOption } from "./strategy-selector";
 import { getActiveStrategies } from "@/lib/actions/strategy-actions";
 import { SmartTextarea } from "@/components/ui/smart-textarea";
+import { BrokerSyncModal } from "@/components/broker/broker-sync-modal";
+import {
+  fetchAndMigrateBrokerConnections,
+  getBrokerFieldMeta,
+} from "@/components/broker/broker-field-meta";
+import type { BrokerConnectionSummary, SupportedBroker } from "@/lib/services/broker-connection-service";
 
 const MARKETS: MarketType[] = [
   "Nifty Options",
@@ -162,25 +169,36 @@ export function TradeForm() {
   const complianceTotal = ruleCompliance.length;
   const compliancePercent = complianceTotal > 0 ? Math.round((complianceCount / complianceTotal) * 100) : 100;
 
-  const [savedBrokers, setSavedBrokers] = useState<{ angel?: boolean; dhan?: boolean }>({});
+  const [brokerConnections, setBrokerConnections] = useState<BrokerConnectionSummary[]>([]);
+  const [isLoadingBrokers, setIsLoadingBrokers] = useState(true);
+  const [showBrokerModal, setShowBrokerModal] = useState(false);
   const [isAutoFilling, setIsAutoFilling] = useState(false);
   const [autoFillError, setAutoFillError] = useState("");
   const [autoFillSuccess, setAutoFillSuccess] = useState("");
   const [brokerTradesList, setBrokerTradesList] = useState<any[]>([]);
   const [showTradePicker, setShowTradePicker] = useState(false);
+  const [inlineFieldUpdate, setInlineFieldUpdate] = useState<{
+    broker: SupportedBroker;
+    field: string;
+    value: string;
+  } | null>(null);
 
-  useEffect(() => {
+  const loadBrokerConnections = useCallback(async () => {
+    setIsLoadingBrokers(true);
     try {
-      const angelCreds = localStorage.getItem("trading_os_angel_creds");
-      const dhanCreds = localStorage.getItem("trading_os_dhan_creds");
-      setSavedBrokers({
-        angel: Boolean(angelCreds),
-        dhan: Boolean(dhanCreds),
-      });
-    } catch {
-      // ignore
+      const conns = await fetchAndMigrateBrokerConnections();
+      setBrokerConnections(conns);
+    } finally {
+      setIsLoadingBrokers(false);
     }
   }, []);
+
+  useEffect(() => {
+    loadBrokerConnections();
+  }, [loadBrokerConnections]);
+
+  const angelConn = brokerConnections.find((c) => c.broker === "ANGEL_ONE");
+  const dhanConn = brokerConnections.find((c) => c.broker === "DHAN");
 
   const populateTradeData = (t: any) => {
     if (t.market) setMarket(t.market as MarketType);
@@ -239,7 +257,10 @@ export function TradeForm() {
     );
   };
 
-  const handleAutoFill = async (broker: "ANGEL_ONE" | "DHAN") => {
+  const handleAutoFill = async (
+    broker: SupportedBroker,
+    partialCredentials?: Record<string, string>
+  ) => {
     setIsAutoFilling(true);
     setAutoFillError("");
     setAutoFillSuccess("");
@@ -247,21 +268,15 @@ export function TradeForm() {
     setShowTradePicker(false);
 
     try {
-      let credentials: any = null;
-      if (broker === "ANGEL_ONE") {
-        const saved = localStorage.getItem("trading_os_angel_creds");
-        if (!saved) throw new Error("No saved Angel One credentials found. Please sync from dashboard first.");
-        credentials = JSON.parse(saved);
-      } else if (broker === "DHAN") {
-        const saved = localStorage.getItem("trading_os_dhan_creds");
-        if (!saved) throw new Error("No saved Dhan credentials found. Please sync from dashboard first.");
-        credentials = JSON.parse(saved);
+      const payload: Record<string, any> = { broker };
+      if (partialCredentials) {
+        payload.partialCredentials = partialCredentials;
       }
 
       const res = await fetch("/api/broker/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ broker, credentials }),
+        body: JSON.stringify(payload),
       });
 
       const text = await res.text();
@@ -273,8 +288,19 @@ export function TradeForm() {
       }
 
       if (!res.ok || !data.success) {
+        if (data.needsUpdateField) {
+          setInlineFieldUpdate({
+            broker,
+            field: data.needsUpdateField,
+            value: "",
+          });
+          await loadBrokerConnections();
+        }
         throw new Error(data.error || "Failed to fetch today's trades from broker.");
       }
+
+      setInlineFieldUpdate(null);
+      await loadBrokerConnections();
 
       if (!data.trades || data.trades.length === 0) {
         setAutoFillError(`No completed trades found in ${broker === "ANGEL_ONE" ? "Angel One" : "Dhan"} for today.`);
@@ -520,37 +546,104 @@ export function TradeForm() {
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            {savedBrokers.angel && (
-              <button
-                type="button"
-                onClick={() => handleAutoFill("ANGEL_ONE")}
-                disabled={isAutoFilling}
-                className="px-3 py-1.5 rounded-xl bg-accent text-white text-xs font-bold hover:bg-accent-hover transition-all cursor-pointer flex items-center gap-1.5 shadow-sm disabled:opacity-50"
-              >
-                <Zap className="h-3.5 w-3.5" />
-                <span>{isAutoFilling ? "Fetching..." : "Auto-Fill Angel One"}</span>
-              </button>
-            )}
-
-            {savedBrokers.dhan && (
-              <button
-                type="button"
-                onClick={() => handleAutoFill("DHAN")}
-                disabled={isAutoFilling}
-                className="px-3 py-1.5 rounded-xl bg-profit text-white text-xs font-bold hover:bg-profit/90 transition-all cursor-pointer flex items-center gap-1.5 shadow-sm disabled:opacity-50"
-              >
-                <Zap className="h-3.5 w-3.5" />
-                <span>{isAutoFilling ? "Fetching..." : "Auto-Fill Dhan"}</span>
-              </button>
-            )}
-
-            {!savedBrokers.angel && !savedBrokers.dhan && (
-              <span className="text-[11px] text-dim">
-                Sync once from Dashboard to enable 1-Click Auto-Fill
+            {isLoadingBrokers ? (
+              <span className="text-[11px] text-dim flex items-center gap-1.5">
+                <RefreshCw className="h-3 w-3 animate-spin" /> Checking saved brokers...
               </span>
+            ) : (
+              <>
+                {angelConn && (
+                  <button
+                    type="button"
+                    onClick={() => handleAutoFill("ANGEL_ONE")}
+                    disabled={isAutoFilling}
+                    className="px-3 py-1.5 rounded-xl bg-accent text-white text-xs font-bold hover:bg-accent-hover transition-all cursor-pointer flex items-center gap-1.5 shadow-sm disabled:opacity-50"
+                  >
+                    <Zap className="h-3.5 w-3.5" />
+                    <span>
+                      {isAutoFilling
+                        ? "Fetching..."
+                        : `Auto-Fill Angel One${angelConn.accountLabel ? ` (${angelConn.accountLabel})` : ""}`}
+                    </span>
+                  </button>
+                )}
+
+                {dhanConn && (
+                  <button
+                    type="button"
+                    onClick={() => handleAutoFill("DHAN")}
+                    disabled={isAutoFilling}
+                    className="px-3 py-1.5 rounded-xl bg-profit text-white text-xs font-bold hover:bg-profit/90 transition-all cursor-pointer flex items-center gap-1.5 shadow-sm disabled:opacity-50"
+                  >
+                    <Zap className="h-3.5 w-3.5" />
+                    <span>
+                      {isAutoFilling
+                        ? "Fetching..."
+                        : `Auto-Fill Dhan${dhanConn.accountLabel ? ` (${dhanConn.accountLabel})` : ""}`}
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowBrokerModal(true)}
+                  className="px-2.5 py-1.5 rounded-xl bg-surface hover:bg-elevated border border-border-solid text-[11px] font-semibold text-soft hover:text-clean transition-all cursor-pointer"
+                >
+                  {angelConn || dhanConn ? "Manage Brokers" : "Connect Broker Once"}
+                </button>
+              </>
             )}
           </div>
         </div>
+
+        {/* Inline Targeted Single-Field Update Prompt when broker requests updated PIN/Token */}
+        {inlineFieldUpdate && (() => {
+          const meta = getBrokerFieldMeta(inlineFieldUpdate.broker, inlineFieldUpdate.field);
+          return (
+            <div className="p-3 rounded-xl bg-surface/80 border border-warn/40 space-y-2 animate-in fade-in">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-clean flex items-center gap-1.5">
+                  <KeyRound className="h-3.5 w-3.5 text-warn" />
+                  <span>
+                    {inlineFieldUpdate.broker === "ANGEL_ONE" ? "Angel One" : "Dhan"} needs an updated{" "}
+                    {meta.label}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setInlineFieldUpdate(null)}
+                  className="text-[10px] text-muted hover:text-clean cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+              <p className="text-[10px] text-muted">{meta.hint}</p>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type={meta.type === "password" ? "password" : "text"}
+                  value={inlineFieldUpdate.value}
+                  onChange={(e) =>
+                    setInlineFieldUpdate({ ...inlineFieldUpdate, value: e.target.value })
+                  }
+                  placeholder={meta.placeholder}
+                  className="input-field flex-1 text-xs py-1.5 font-mono"
+                />
+                <button
+                  type="button"
+                  disabled={isAutoFilling || !inlineFieldUpdate.value.trim()}
+                  onClick={() =>
+                    handleAutoFill(inlineFieldUpdate.broker, {
+                      [inlineFieldUpdate.field]: inlineFieldUpdate.value.trim(),
+                    })
+                  }
+                  className="btn-primary px-3.5 py-1.5 rounded-lg text-xs font-bold shrink-0 cursor-pointer disabled:opacity-50"
+                >
+                  {isAutoFilling ? "Updating..." : "Update & Auto-Fill"}
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
         {autoFillError && (
           <div className="p-2 rounded-lg bg-loss/15 border border-loss/30 text-loss text-[11px] font-medium flex items-center gap-1.5">
@@ -1431,6 +1524,12 @@ export function TradeForm() {
           </div>
         )}
       </form>
+
+      <BrokerSyncModal
+        isOpen={showBrokerModal}
+        onClose={() => setShowBrokerModal(false)}
+        onConnectionsChange={(conns) => setBrokerConnections(conns)}
+      />
     </div>
   );
 }

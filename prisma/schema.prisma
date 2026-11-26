@@ -24,8 +24,9 @@ model User {
   monthlyReviews MonthlyReview[]
   yearlyReviews  YearlyReview[]
   goals          Goal[]
-  aiInsights     AIInsight[]
-  savedAIChats   SavedAIChat[]
+  aiInsights        AIInsight[]
+  savedAIChats      SavedAIChat[]
+  brokerConnections BrokerConnection[]
 
   @@map("users")
 }
@@ -333,4 +334,25 @@ model SavedAIChat {
 
   @@index([userId, createdAt])
   @@map("saved_ai_chats")
+}
+
+// Persistent Encrypted Broker Connections
+model BrokerConnection {
+  id                   String    @id @default(cuid())
+  userId               String
+  broker               String    // ANGEL_ONE, DHAN
+  accountLabel         String?   // Non-secret account identifier (e.g. clientCode / clientId)
+  encryptedCredentials String    @db.Text
+  status               String    @default("CONNECTED") // CONNECTED, NEEDS_UPDATE
+  needsUpdateField     String?   // Specific field needing update (e.g. accessToken, password, totpSecret, apiKey)
+  lastError            String?
+  lastSyncedAt         DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, broker])
+  @@index([userId])
+  @@map("broker_connections")
 }

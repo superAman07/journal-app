@@ -8,42 +8,60 @@ import {
   AlertCircle,
   X,
   FileSpreadsheet,
-  Clock,
-  ArrowRight,
-  TrendingUp,
-  TrendingDown,
   RefreshCw,
   ExternalLink,
   ShieldCheck,
   Lock,
+  Trash2,
+  KeyRound,
+  Check,
 } from "lucide-react";
 import { SyncedTradePreview } from "@/lib/services/angel-one-service";
 import { importBrokerTrades } from "@/lib/actions/broker-trade-actions";
+import type { BrokerConnectionSummary, SupportedBroker } from "@/lib/services/broker-connection-service";
+import {
+  BROKER_FIELD_META,
+  fetchAndMigrateBrokerConnections,
+  getBrokerFieldMeta,
+} from "./broker-field-meta";
 import Link from "next/link";
 
 interface BrokerSyncModalProps {
   isOpen: boolean;
   onClose: () => void;
   onImportComplete?: () => void;
+  onConnectionsChange?: (connections: BrokerConnectionSummary[]) => void;
 }
 
-export function BrokerSyncModal({ isOpen, onClose, onImportComplete }: BrokerSyncModalProps) {
+export function BrokerSyncModal({
+  isOpen,
+  onClose,
+  onImportComplete,
+  onConnectionsChange,
+}: BrokerSyncModalProps) {
   const [activeTab, setActiveTab] = useState<"angel" | "dhan" | "csv" | "zerodha">("angel");
 
-  // Angel One form state
+  // Saved DB connections
+  const [connections, setConnections] = useState<BrokerConnectionSummary[]>([]);
+  const [isLoadingConns, setIsLoadingConns] = useState(false);
+
+  // First-time Angel One form state
   const [angelClientCode, setAngelClientCode] = useState("");
   const [angelPassword, setAngelPassword] = useState("");
   const [angelApiKey, setAngelApiKey] = useState("");
   const [angelTotpSecret, setAngelTotpSecret] = useState("");
-  const [rememberAngel, setRememberAngel] = useState(true);
 
-  // Dhan form state
+  // First-time Dhan form state
   const [dhanClientId, setDhanClientId] = useState("");
   const [dhanAccessToken, setDhanAccessToken] = useState("");
-  const [rememberDhan, setRememberDhan] = useState(true);
+
+  // Single-field update state (when broker asks for an updated token/PIN or user clicks "Update field")
+  const [updateFieldKey, setUpdateFieldKey] = useState<string | null>(null);
+  const [updateFieldValue, setUpdateFieldValue] = useState("");
+  const [confirmRemoveBroker, setConfirmRemoveBroker] = useState<SupportedBroker | null>(null);
+  const [isRemoving, setIsRemoving] = useState(false);
 
   // CSV drag & drop state
-  const [csvFile, setCsvFile] = useState<File | null>(null);
   const [csvFileName, setCsvFileName] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -54,67 +72,93 @@ export function BrokerSyncModal({ isOpen, onClose, onImportComplete }: BrokerSyn
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [isImporting, setIsImporting] = useState(false);
 
-  // Load saved credentials from localStorage on mount
-  useEffect(() => {
+  const loadConnections = async () => {
+    setIsLoadingConns(true);
     try {
-      const savedAngel = localStorage.getItem("trading_os_angel_creds");
-      if (savedAngel) {
-        const parsed = JSON.parse(savedAngel);
-        setAngelClientCode(parsed.clientCode || "");
-        setAngelPassword(parsed.password || "");
-        setAngelApiKey(parsed.apiKey || "");
-        setAngelTotpSecret(parsed.totpSecret || "");
-      }
-
-      const savedDhan = localStorage.getItem("trading_os_dhan_creds");
-      if (savedDhan) {
-        const parsed = JSON.parse(savedDhan);
-        setDhanClientId(parsed.clientId || "");
-        setDhanAccessToken(parsed.accessToken || "");
-      }
-    } catch (e) {
-      console.error("Error reading saved broker credentials:", e);
+      const list = await fetchAndMigrateBrokerConnections();
+      setConnections(list);
+      onConnectionsChange?.(list);
+    } finally {
+      setIsLoadingConns(false);
     }
-  }, []);
+  };
+
+  useEffect(() => {
+    if (isOpen) {
+      setErrorMessage("");
+      setConfirmRemoveBroker(null);
+      setUpdateFieldKey(null);
+      setUpdateFieldValue("");
+      loadConnections();
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
-  // Handle Fetching Angel One Trades
-  const handleSyncAngelOne = async () => {
-    if (!angelClientCode || !angelPassword || !angelApiKey || !angelTotpSecret) {
-      setErrorMessage("Please fill all 4 Angel One SmartAPI fields.");
-      return;
-    }
+  const angelConn = connections.find((c) => c.broker === "ANGEL_ONE");
+  const dhanConn = connections.find((c) => c.broker === "DHAN");
 
+  const activeBrokerEnum: SupportedBroker | null =
+    activeTab === "angel" ? "ANGEL_ONE" : activeTab === "dhan" ? "DHAN" : null;
+  const activeConn =
+    activeTab === "angel" ? angelConn : activeTab === "dhan" ? dhanConn : undefined;
+
+  // Determine which single field (if any) is currently requested from user
+  const effectiveUpdateField =
+    updateFieldKey || (activeConn?.status === "NEEDS_UPDATE" ? activeConn.needsUpdateField : null);
+
+  const handleSyncBroker = async (broker: SupportedBroker) => {
+    const conn = connections.find((c) => c.broker === broker);
     setIsLoading(true);
     setErrorMessage("");
     setPreviewTrades([]);
 
     try {
-      if (rememberAngel) {
-        localStorage.setItem(
-          "trading_os_angel_creds",
-          JSON.stringify({
-            clientCode: angelClientCode,
-            password: angelPassword,
-            apiKey: angelApiKey,
-            totpSecret: angelTotpSecret,
-          })
-        );
+      const payload: Record<string, any> = { broker };
+
+      if (conn) {
+        // Already saved in DB! Only send partial field if user is updating one.
+        if (effectiveUpdateField) {
+          if (!updateFieldValue.trim()) {
+            const meta = getBrokerFieldMeta(broker, effectiveUpdateField);
+            setErrorMessage(`Please enter your updated ${meta.label}.`);
+            setIsLoading(false);
+            return;
+          }
+          payload.partialCredentials = { [effectiveUpdateField]: updateFieldValue.trim() };
+        }
+      } else {
+        // First-time connection setup
+        if (broker === "ANGEL_ONE") {
+          if (!angelClientCode.trim() || !angelPassword.trim() || !angelApiKey.trim() || !angelTotpSecret.trim()) {
+            setErrorMessage("Please fill all 4 Angel One SmartAPI fields once to save your connection.");
+            setIsLoading(false);
+            return;
+          }
+          payload.credentials = {
+            clientCode: angelClientCode.trim().toUpperCase(),
+            password: angelPassword.trim(),
+            apiKey: angelApiKey.trim(),
+            totpSecret: angelTotpSecret.trim(),
+          };
+        } else {
+          if (!dhanClientId.trim() || !dhanAccessToken.trim()) {
+            setErrorMessage("Please provide Dhan Client ID and Access Token once to save your connection.");
+            setIsLoading(false);
+            return;
+          }
+          payload.credentials = {
+            clientId: dhanClientId.trim(),
+            accessToken: dhanAccessToken.trim(),
+          };
+        }
+        payload.saveConnection = true;
       }
 
       const res = await fetch("/api/broker/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          broker: "ANGEL_ONE",
-          credentials: {
-            clientCode: angelClientCode,
-            password: angelPassword,
-            apiKey: angelApiKey,
-            totpSecret: angelTotpSecret,
-          },
-        }),
+        body: JSON.stringify(payload),
       });
 
       const text = await res.text();
@@ -126,78 +170,58 @@ export function BrokerSyncModal({ isOpen, onClose, onImportComplete }: BrokerSyn
       }
 
       if (!res.ok || !data.success) {
-        throw new Error(data.error || "Failed to fetch trades from Angel One.");
+        if (conn && data.needsUpdateField) {
+          setUpdateFieldKey(data.needsUpdateField);
+          setUpdateFieldValue("");
+          await loadConnections();
+        }
+        throw new Error(data.error || `Failed to fetch trades from ${broker}.`);
       }
 
-      if (data.trades.length === 0) {
-        setErrorMessage("No completed buy/sell trades found in Angel One for today.");
+      // Sync succeeded — refresh DB connections, clear temp inputs
+      setUpdateFieldKey(null);
+      setUpdateFieldValue("");
+      setAngelPassword("");
+      setAngelTotpSecret("");
+      setDhanAccessToken("");
+      await loadConnections();
+
+      if (!data.trades || data.trades.length === 0) {
+        setErrorMessage(
+          `Connected! No completed buy/sell trades found in ${broker === "ANGEL_ONE" ? "Angel One" : "Dhan"} for today.`
+        );
       } else {
         setPreviewTrades(data.trades);
       }
     } catch (err: any) {
-      console.error("Angel One Sync Error:", err);
-      setErrorMessage(err.message || "Failed to connect to Angel One.");
+      console.error(`${broker} Sync Error:`, err);
+      setErrorMessage(err.message || `Failed to connect to ${broker}.`);
     } finally {
       setIsLoading(false);
     }
   };
 
-  // Handle Fetching Dhan Trades
-  const handleSyncDhan = async () => {
-    if (!dhanClientId || !dhanAccessToken) {
-      setErrorMessage("Please provide Dhan Client ID and Access Token.");
-      return;
-    }
-
-    setIsLoading(true);
+  const handleRemoveConnection = async (broker: SupportedBroker) => {
+    setIsRemoving(true);
     setErrorMessage("");
-    setPreviewTrades([]);
-
     try {
-      if (rememberDhan) {
-        localStorage.setItem(
-          "trading_os_dhan_creds",
-          JSON.stringify({
-            clientId: dhanClientId,
-            accessToken: dhanAccessToken,
-          })
-        );
-      }
-
-      const res = await fetch("/api/broker/sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          broker: "DHAN",
-          credentials: {
-            clientId: dhanClientId,
-            accessToken: dhanAccessToken,
-          },
-        }),
+      const res = await fetch(`/api/broker/connections?broker=${broker}`, {
+        method: "DELETE",
       });
-
-      const dhanText = await res.text();
-      let data: any;
-      try {
-        data = JSON.parse(dhanText);
-      } catch {
-        throw new Error(dhanText.slice(0, 120) || "Unable to reach sync service.");
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Failed to remove broker connection.");
       }
-
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || "Failed to fetch trades from Dhan.");
-      }
-
-      if (data.trades.length === 0) {
-        setErrorMessage("No completed buy/sell trades found in Dhan for today.");
-      } else {
-        setPreviewTrades(data.trades);
-      }
+      if (broker === "ANGEL_ONE") localStorage.removeItem("trading_os_angel_creds");
+      if (broker === "DHAN") localStorage.removeItem("trading_os_dhan_creds");
+      setConfirmRemoveBroker(null);
+      setUpdateFieldKey(null);
+      setUpdateFieldValue("");
+      await loadConnections();
     } catch (err: any) {
-      console.error("Dhan Sync Error:", err);
-      setErrorMessage(err.message || "Failed to connect to Dhan.");
+      setErrorMessage(err.message || "Failed to remove broker.");
     } finally {
-      setIsLoading(false);
+      setIsRemoving(false);
     }
   };
 
@@ -244,7 +268,6 @@ export function BrokerSyncModal({ isOpen, onClose, onImportComplete }: BrokerSyn
     );
   };
 
-  // Import Selected Trades into PostgreSQL Journal
   const handleCommitImport = async () => {
     const selected = previewTrades.filter((t) => t.selected !== false);
     if (selected.length === 0) {
@@ -274,6 +297,206 @@ export function BrokerSyncModal({ isOpen, onClose, onImportComplete }: BrokerSyn
 
   const selectedCount = previewTrades.filter((t) => t.selected !== false).length;
 
+  const renderConnectedBrokerPanel = (
+    broker: SupportedBroker,
+    conn: BrokerConnectionSummary,
+    accentClass: "accent" | "ai"
+  ) => {
+    const fieldKey = updateFieldKey || (conn.status === "NEEDS_UPDATE" ? conn.needsUpdateField : null);
+    const fieldMeta = fieldKey ? getBrokerFieldMeta(broker, fieldKey) : null;
+    const allFields = Object.values(BROKER_FIELD_META[broker]);
+
+    return (
+      <div className="space-y-3">
+        {/* Saved Account Banner */}
+        <div
+          className={`p-3.5 rounded-xl border space-y-2 ${
+            fieldMeta
+              ? "bg-warn/10 border-warn/30"
+              : accentClass === "accent"
+              ? "bg-profit/10 border-profit/30"
+              : "bg-profit/10 border-profit/30"
+          }`}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 ${
+                  fieldMeta ? "bg-warn/20 text-warn" : "bg-profit/20 text-profit"
+                }`}
+              >
+                {fieldMeta ? <KeyRound className="h-4.5 w-4.5" /> : <CheckCircle2 className="h-4.5 w-4.5" />}
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-clean flex items-center gap-2 flex-wrap">
+                  <span>
+                    {broker === "ANGEL_ONE" ? "Angel One" : "Dhan"} ({conn.accountLabel || "Saved"})
+                  </span>
+                  <span
+                    className={`badge text-[9px] font-bold ${
+                      fieldMeta ? "badge-warn" : "badge-profit"
+                    }`}
+                  >
+                    {fieldMeta ? "Update Needed" : "Saved in DB"}
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted mt-0.5">
+                  {conn.lastSyncedAt
+                    ? `Last synced: ${new Date(conn.lastSyncedAt).toLocaleString()}`
+                    : "Encrypted & saved permanently across all your devices."}
+                </p>
+              </div>
+            </div>
+
+            {confirmRemoveBroker !== broker && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (fieldKey) {
+                      setUpdateFieldKey(null);
+                      setUpdateFieldValue("");
+                    } else {
+                      setUpdateFieldKey(broker === "ANGEL_ONE" ? "password" : "accessToken");
+                      setUpdateFieldValue("");
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-surface hover:bg-elevated border border-border-solid text-[10px] font-semibold text-soft hover:text-clean transition-colors cursor-pointer"
+                >
+                  {fieldKey && conn.status !== "NEEDS_UPDATE" ? "Cancel Edit" : "Update Field"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmRemoveBroker(broker)}
+                  title="Remove broker from your account"
+                  className="px-2 py-1 rounded-lg bg-surface hover:bg-loss/15 border border-border-solid hover:border-loss/30 text-[10px] font-semibold text-muted hover:text-loss transition-colors cursor-pointer flex items-center gap-1"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  <span className="hidden xs:inline">Remove</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {confirmRemoveBroker === broker && (
+            <div className="p-2.5 rounded-lg bg-loss/10 border border-loss/30 flex items-center justify-between gap-2 text-xs">
+              <span className="text-[11px] font-semibold text-loss">
+                Permanently remove {broker === "ANGEL_ONE" ? "Angel One" : "Dhan"} from your account?
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setConfirmRemoveBroker(null)}
+                  disabled={isRemoving}
+                  className="px-2.5 py-1 rounded-lg bg-surface text-[10px] font-semibold text-soft hover:text-clean cursor-pointer"
+                >
+                  Keep
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveConnection(broker)}
+                  disabled={isRemoving}
+                  className="px-2.5 py-1 rounded-lg bg-loss text-white text-[10px] font-bold hover:opacity-90 cursor-pointer disabled:opacity-50"
+                >
+                  {isRemoving ? "Removing..." : "Confirm Remove"}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Targeted Single-Field Prompt ONLY when broker asks for updated credential or user clicks Update Field */}
+        {fieldMeta ? (
+          <div className="p-3.5 rounded-xl bg-surface/70 border border-warn/40 space-y-2.5 animate-in fade-in">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="text-xs font-bold text-clean flex items-center gap-1.5">
+                <KeyRound className="h-3.5 w-3.5 text-warn" />
+                <span>Update {fieldMeta.label}</span>
+              </div>
+              {allFields.length > 1 && (
+                <div className="flex items-center gap-1 flex-wrap">
+                  {allFields.map((f) => (
+                    <button
+                      key={f.key}
+                      type="button"
+                      onClick={() => {
+                        setUpdateFieldKey(f.key);
+                        setUpdateFieldValue("");
+                      }}
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-semibold transition-all cursor-pointer ${
+                        fieldMeta.key === f.key
+                          ? "bg-warn/20 text-warn border border-warn/40"
+                          : "bg-card text-muted hover:text-clean border border-border/40"
+                      }`}
+                    >
+                      {f.key === "clientCode"
+                        ? "Client ID"
+                        : f.key === "password"
+                        ? "PIN/Pass"
+                        : f.key === "apiKey"
+                        ? "API Key"
+                        : f.key === "totpSecret"
+                        ? "TOTP"
+                        : f.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <p className="text-[11px] text-muted leading-relaxed">{fieldMeta.hint}</p>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11px] font-semibold text-soft">{fieldMeta.label}</label>
+                {fieldMeta.portalUrl && (
+                  <a
+                    href={fieldMeta.portalUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[10px] text-accent hover:underline flex items-center gap-0.5"
+                  >
+                    {fieldMeta.portalLabel} <ExternalLink className="h-2.5 w-2.5" />
+                  </a>
+                )}
+              </div>
+              {fieldMeta.type === "textarea" ? (
+                <textarea
+                  value={updateFieldValue}
+                  onChange={(e) => setUpdateFieldValue(e.target.value)}
+                  placeholder={fieldMeta.placeholder}
+                  rows={2}
+                  autoFocus
+                  className="input-field text-xs py-2 w-full font-mono resize-none"
+                />
+              ) : (
+                <input
+                  type={fieldMeta.type}
+                  value={updateFieldValue}
+                  onChange={(e) =>
+                    setUpdateFieldValue(
+                      fieldMeta.key === "clientCode" ? e.target.value.toUpperCase() : e.target.value
+                    )
+                  }
+                  placeholder={fieldMeta.placeholder}
+                  autoFocus
+                  className="input-field text-xs py-2 w-full font-mono"
+                />
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="p-3 rounded-xl bg-surface/50 border border-border/30 text-[11px] text-muted flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 text-profit shrink-0" />
+            <span>
+              Ready for 1-click sync! Your credentials stay encrypted in PostgreSQL until you explicitly remove them.
+            </span>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="fixed inset-0 z-60 flex items-center justify-center p-3 sm:p-4 bg-background/85 backdrop-blur-md animate-in fade-in duration-200">
       <div className="card w-full max-w-2xl rounded-2xl border border-border shadow-2xl flex flex-col max-h-[90vh] overflow-hidden bg-card">
@@ -286,10 +509,10 @@ export function BrokerSyncModal({ isOpen, onClose, onImportComplete }: BrokerSyn
             <div>
               <h3 className="text-sm sm:text-base font-bold text-clean flex items-center gap-2">
                 1-Click Broker Sync
-                <span className="badge badge-accent text-[10px] font-mono">PRO</span>
+                <span className="badge badge-accent text-[10px] font-mono">ENCRYPTED DB</span>
               </h3>
               <p className="text-[11px] text-muted">
-                Auto-fetch executed trades from your broker terminal directly into your journal
+                Connect once & sync from any device. Only asks for a field if your broker requires an update.
               </p>
             </div>
           </div>
@@ -308,6 +531,9 @@ export function BrokerSyncModal({ isOpen, onClose, onImportComplete }: BrokerSyn
               onClick={() => {
                 setActiveTab("angel");
                 setErrorMessage("");
+                setUpdateFieldKey(null);
+                setUpdateFieldValue("");
+                setConfirmRemoveBroker(null);
               }}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                 activeTab === "angel"
@@ -315,13 +541,24 @@ export function BrokerSyncModal({ isOpen, onClose, onImportComplete }: BrokerSyn
                   : "bg-surface text-soft hover:text-clean border border-border-solid"
               }`}
             >
-              <span>⚡ Angel One (SmartAPI)</span>
+              <span>⚡ Angel One</span>
+              {angelConn && (
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    angelConn.status === "NEEDS_UPDATE" ? "bg-warn" : "bg-profit"
+                  }`}
+                  title={angelConn.status === "NEEDS_UPDATE" ? "Update needed" : "Connected"}
+                />
+              )}
             </button>
 
             <button
               onClick={() => {
                 setActiveTab("dhan");
                 setErrorMessage("");
+                setUpdateFieldKey(null);
+                setUpdateFieldValue("");
+                setConfirmRemoveBroker(null);
               }}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                 activeTab === "dhan"
@@ -330,6 +567,14 @@ export function BrokerSyncModal({ isOpen, onClose, onImportComplete }: BrokerSyn
               }`}
             >
               <span>⚡ Dhan (DhanHQ)</span>
+              {dhanConn && (
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    dhanConn.status === "NEEDS_UPDATE" ? "bg-warn" : "bg-profit"
+                  }`}
+                  title={dhanConn.status === "NEEDS_UPDATE" ? "Update needed" : "Connected"}
+                />
+              )}
             </button>
 
             <button
@@ -485,157 +730,141 @@ export function BrokerSyncModal({ isOpen, onClose, onImportComplete }: BrokerSyn
                 ))}
               </div>
             </div>
+          ) : isLoadingConns && (activeTab === "angel" || activeTab === "dhan") ? (
+            <div className="py-8 text-center text-xs text-muted flex items-center justify-center gap-2">
+              <RefreshCw className="h-4 w-4 animate-spin text-accent" />
+              <span>Checking saved broker connections...</span>
+            </div>
           ) : (
-            /* Forms for Each Tab */
             <>
-              {activeTab === "angel" && (
-                <div className="space-y-3">
-                  <div className="p-3 rounded-xl bg-accent/10 border border-accent/20 text-xs text-soft space-y-1">
-                    <div className="font-bold text-clean flex items-center gap-1.5">
-                      <ShieldCheck className="h-4 w-4 text-accent" />
-                      <span>Angel One SmartAPI Auto-Login (Free & Official)</span>
-                    </div>
-                    <p className="text-[11px] text-muted leading-relaxed">
-                      Our system uses native RFC 6238 TOTP to generate your 2FA authentication dynamically. Your password and TOTP secret are processed securely and never shared.
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-soft mb-1">
-                        Client Code (User ID)
-                      </label>
-                      <input
-                        value={angelClientCode}
-                        onChange={(e) => setAngelClientCode(e.target.value.toUpperCase())}
-                        placeholder="e.g. A123456"
-                        className="input-field text-xs py-2 w-full font-mono uppercase"
-                      />
+              {activeTab === "angel" &&
+                (angelConn ? (
+                  renderConnectedBrokerPanel("ANGEL_ONE", angelConn, "accent")
+                ) : (
+                  <div className="space-y-3">
+                    <div className="p-3 rounded-xl bg-accent/10 border border-accent/20 text-xs text-soft space-y-1">
+                      <div className="font-bold text-clean flex items-center gap-1.5">
+                        <ShieldCheck className="h-4 w-4 text-accent" />
+                        <span>Connect Angel One SmartAPI Once</span>
+                      </div>
+                      <p className="text-[11px] text-muted leading-relaxed">
+                        Enter your details once. We encrypt and store them in your PostgreSQL account across all devices until you explicitly remove Angel One.
+                      </p>
                     </div>
 
-                    <div>
-                      <label className="block text-[11px] font-semibold text-soft mb-1">
-                        Password or 4-Digit PIN
-                      </label>
-                      <input
-                        type="password"
-                        value={angelPassword}
-                        onChange={(e) => setAngelPassword(e.target.value)}
-                        placeholder="••••"
-                        className="input-field text-xs py-2 w-full font-mono"
-                      />
-                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-soft mb-1">
+                          Client Code (User ID)
+                        </label>
+                        <input
+                          value={angelClientCode}
+                          onChange={(e) => setAngelClientCode(e.target.value.toUpperCase())}
+                          placeholder="e.g. A123456"
+                          className="input-field text-xs py-2 w-full font-mono uppercase"
+                        />
+                      </div>
 
-                    <div>
-                      <label className="block text-[11px] font-semibold text-soft mb-1">
-                        SmartAPI Key
-                      </label>
-                      <input
-                        value={angelApiKey}
-                        onChange={(e) => setAngelApiKey(e.target.value)}
-                        placeholder="e.g. your_smartapi_key"
-                        className="input-field text-xs py-2 w-full font-mono"
-                      />
-                    </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-soft mb-1">
+                          Password or 4-Digit PIN
+                        </label>
+                        <input
+                          type="password"
+                          value={angelPassword}
+                          onChange={(e) => setAngelPassword(e.target.value)}
+                          placeholder="••••"
+                          className="input-field text-xs py-2 w-full font-mono"
+                        />
+                      </div>
 
-                    <div>
-                      <label className="block text-[11px] font-semibold text-soft mb-1 flex items-center justify-between">
-                        <span>TOTP Secret Key</span>
-                        <a
-                          href="https://smartapi.angelbroking.com"
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-[10px] text-accent hover:underline flex items-center gap-0.5"
-                        >
-                          SmartAPI Portal <ExternalLink className="h-2.5 w-2.5" />
-                        </a>
-                      </label>
-                      <input
-                        type="password"
-                        value={angelTotpSecret}
-                        onChange={(e) => setAngelTotpSecret(e.target.value)}
-                        placeholder="Base32 key from Authenticator"
-                        className="input-field text-xs py-2 w-full font-mono"
-                      />
-                    </div>
-                  </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-soft mb-1">
+                          SmartAPI Key
+                        </label>
+                        <input
+                          value={angelApiKey}
+                          onChange={(e) => setAngelApiKey(e.target.value)}
+                          placeholder="e.g. your_smartapi_key"
+                          className="input-field text-xs py-2 w-full font-mono"
+                        />
+                      </div>
 
-                  <div className="flex items-center gap-2 pt-1 text-xs">
-                    <input
-                      type="checkbox"
-                      id="rememberAngel"
-                      checked={rememberAngel}
-                      onChange={(e) => setRememberAngel(e.target.checked)}
-                      className="rounded border-border text-accent focus:ring-0 cursor-pointer"
-                    />
-                    <label htmlFor="rememberAngel" className="text-muted text-[11px] cursor-pointer">
-                      Remember credentials on this browser (saved locally)
-                    </label>
-                  </div>
-                </div>
-              )}
-
-              {activeTab === "dhan" && (
-                <div className="space-y-3">
-                  <div className="p-3 rounded-xl bg-ai/10 border border-ai/20 text-xs text-soft space-y-1">
-                    <div className="font-bold text-clean flex items-center gap-1.5">
-                      <Zap className="h-4 w-4 text-ai" />
-                      <span>DhanHQ API (Permanent Access Token)</span>
-                    </div>
-                    <p className="text-[11px] text-muted leading-relaxed">
-                      Dhan provides permanent API access tokens with no daily OTP renewal needed. Generate your token in your Dhan web profile under Access Token.
-                    </p>
-                  </div>
-
-                  <div className="space-y-3 text-xs">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-soft mb-1">
-                        Dhan Client ID
-                      </label>
-                      <input
-                        value={dhanClientId}
-                        onChange={(e) => setDhanClientId(e.target.value)}
-                        placeholder="e.g. 1100123456"
-                        className="input-field text-xs py-2 w-full font-mono"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-semibold text-soft mb-1 flex items-center justify-between">
-                        <span>Access Token</span>
-                        <a
-                          href="https://dhan.co"
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-[10px] text-ai hover:underline flex items-center gap-0.5"
-                        >
-                          Dhan Portal <ExternalLink className="h-2.5 w-2.5" />
-                        </a>
-                      </label>
-                      <textarea
-                        value={dhanAccessToken}
-                        onChange={(e) => setDhanAccessToken(e.target.value)}
-                        placeholder="Paste your Dhan permanent access token here..."
-                        rows={2}
-                        className="input-field text-xs py-2 w-full font-mono resize-none"
-                      />
+                      <div>
+                        <label className="block text-[11px] font-semibold text-soft mb-1 flex items-center justify-between">
+                          <span>TOTP Secret Key</span>
+                          <a
+                            href="https://smartapi.angelbroking.com"
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[10px] text-accent hover:underline flex items-center gap-0.5"
+                          >
+                            SmartAPI Portal <ExternalLink className="h-2.5 w-2.5" />
+                          </a>
+                        </label>
+                        <input
+                          type="password"
+                          value={angelTotpSecret}
+                          onChange={(e) => setAngelTotpSecret(e.target.value)}
+                          placeholder="Base32 key from Authenticator"
+                          className="input-field text-xs py-2 w-full font-mono"
+                        />
+                      </div>
                     </div>
                   </div>
+                ))}
 
-                  <div className="flex items-center gap-2 pt-1 text-xs">
-                    <input
-                      type="checkbox"
-                      id="rememberDhan"
-                      checked={rememberDhan}
-                      onChange={(e) => setRememberDhan(e.target.checked)}
-                      className="rounded border-border text-ai focus:ring-0 cursor-pointer"
-                    />
-                    <label htmlFor="rememberDhan" className="text-muted text-[11px] cursor-pointer">
-                      Remember credentials on this browser
-                    </label>
+              {activeTab === "dhan" &&
+                (dhanConn ? (
+                  renderConnectedBrokerPanel("DHAN", dhanConn, "ai")
+                ) : (
+                  <div className="space-y-3">
+                    <div className="p-3 rounded-xl bg-ai/10 border border-ai/20 text-xs text-soft space-y-1">
+                      <div className="font-bold text-clean flex items-center gap-1.5">
+                        <Zap className="h-4 w-4 text-ai" />
+                        <span>Connect DhanHQ API Once</span>
+                      </div>
+                      <p className="text-[11px] text-muted leading-relaxed">
+                        Save your Dhan Client ID and Access Token encrypted in your account once. If Dhan ever expires your token, we&apos;ll ask ONLY for the fresh token while keeping your Client ID saved.
+                      </p>
+                    </div>
+
+                    <div className="space-y-3 text-xs">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-soft mb-1">
+                          Dhan Client ID
+                        </label>
+                        <input
+                          value={dhanClientId}
+                          onChange={(e) => setDhanClientId(e.target.value)}
+                          placeholder="e.g. 1100123456"
+                          className="input-field text-xs py-2 w-full font-mono"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-soft mb-1 flex items-center justify-between">
+                          <span>Access Token</span>
+                          <a
+                            href="https://web.dhan.co"
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[10px] text-ai hover:underline flex items-center gap-0.5"
+                          >
+                            Dhan Portal <ExternalLink className="h-2.5 w-2.5" />
+                          </a>
+                        </label>
+                        <textarea
+                          value={dhanAccessToken}
+                          onChange={(e) => setDhanAccessToken(e.target.value)}
+                          placeholder="Paste your Dhan access token here..."
+                          rows={2}
+                          className="input-field text-xs py-2 w-full font-mono resize-none"
+                        />
+                      </div>
+                    </div>
                   </div>
-                </div>
-              )}
+                ))}
 
               {activeTab === "csv" && (
                 <div className="space-y-3">
@@ -649,7 +878,6 @@ export function BrokerSyncModal({ isOpen, onClose, onImportComplete }: BrokerSyn
                     </p>
                   </div>
 
-                  {/* Drag & Drop Box */}
                   <div
                     onClick={() => fileInputRef.current?.click()}
                     className="p-6 sm:p-8 rounded-2xl border-2 border-dashed border-border/60 hover:border-profit/60 bg-surface/40 hover:bg-surface/80 transition-all cursor-pointer text-center space-y-2 group"
@@ -717,7 +945,7 @@ export function BrokerSyncModal({ isOpen, onClose, onImportComplete }: BrokerSyn
                 onClick={() => setPreviewTrades([])}
                 className="px-3 py-1.5 rounded-xl text-xs font-semibold text-muted hover:text-clean cursor-pointer transition-all"
               >
-                ← Back to Credentials
+                ← Back
               </button>
               <button
                 onClick={handleCommitImport}
@@ -731,7 +959,7 @@ export function BrokerSyncModal({ isOpen, onClose, onImportComplete }: BrokerSyn
                   </>
                 ) : (
                   <>
-                    <CheckCircle2 className="h-4 w-4" />
+                    <Check className="h-4 w-4" />
                     <span>Import {selectedCount} Trades into Journal</span>
                   </>
                 )}
@@ -743,42 +971,31 @@ export function BrokerSyncModal({ isOpen, onClose, onImportComplete }: BrokerSyn
                 onClick={onClose}
                 className="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-muted hover:text-clean cursor-pointer transition-all"
               >
-                Cancel
+                Close
               </button>
-              {activeTab === "angel" && !importStatus && (
+              {activeBrokerEnum && !importStatus && !isLoadingConns && (
                 <button
-                  onClick={handleSyncAngelOne}
+                  onClick={() => handleSyncBroker(activeBrokerEnum)}
                   disabled={isLoading}
-                  className="btn-primary px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className={`px-4 py-2 rounded-xl text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-all shadow-xs ${
+                    activeTab === "dhan" ? "bg-ai hover:opacity-90" : "btn-primary"
+                  }`}
                 >
                   {isLoading ? (
                     <>
                       <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                      <span>Connecting SmartAPI...</span>
+                      <span>{activeConn ? "Syncing..." : "Connecting & Saving..."}</span>
                     </>
                   ) : (
                     <>
                       <Zap className="h-4 w-4" />
-                      <span>Sync Angel One Today</span>
-                    </>
-                  )}
-                </button>
-              )}
-              {activeTab === "dhan" && !importStatus && (
-                <button
-                  onClick={handleSyncDhan}
-                  disabled={isLoading}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold bg-ai text-white hover:opacity-90 flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-all shadow-xs"
-                >
-                  {isLoading ? (
-                    <>
-                      <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                      <span>Connecting Dhan...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Zap className="h-4 w-4" />
-                      <span>Sync Dhan Today</span>
+                      <span>
+                        {activeConn && effectiveUpdateField
+                          ? `Update & Sync ${activeTab === "angel" ? "Angel One" : "Dhan"}`
+                          : activeConn
+                          ? `Sync ${activeTab === "angel" ? "Angel One" : "Dhan"} Today`
+                          : `Connect & Sync ${activeTab === "angel" ? "Angel One" : "Dhan"}`}
+                      </span>
                     </>
                   )}
                 </button>

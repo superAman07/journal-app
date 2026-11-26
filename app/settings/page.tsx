@@ -1,7 +1,34 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { Settings as SettingsIcon, Shield, Database, Cloud, Key, Save, Check, User, Wallet, DollarSign } from "lucide-react";
+import { useState, useEffect, useCallback } from "react";
+import {
+  Settings as SettingsIcon,
+  Shield,
+  Database,
+  Cloud,
+  Key,
+  Save,
+  Check,
+  User,
+  Wallet,
+  Zap,
+  CheckCircle2,
+  AlertTriangle,
+  KeyRound,
+  Trash2,
+  RefreshCw,
+  ExternalLink,
+  Plus,
+} from "lucide-react";
+import type {
+  BrokerConnectionSummary,
+  SupportedBroker,
+} from "@/lib/services/broker-connection-service";
+import {
+  BROKER_FIELD_META,
+  fetchAndMigrateBrokerConnections,
+  getBrokerFieldMeta,
+} from "@/components/broker/broker-field-meta";
 
 export default function SettingsPage() {
   const [currency, setCurrency] = useState("INR");
@@ -9,6 +36,38 @@ export default function SettingsPage() {
   const [defaultNiftyLot, setDefaultNiftyLot] = useState("65");
   const [traderName, setTraderName] = useState("Aman Vishwakarma");
   const [saved, setSaved] = useState(false);
+
+  // Connected Brokers DB State
+  const [connections, setConnections] = useState<BrokerConnectionSummary[]>([]);
+  const [isLoadingConns, setIsLoadingConns] = useState(true);
+  const [brokerNotice, setBrokerNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  // Setup / Update state per broker
+  const [setupBroker, setSetupBroker] = useState<SupportedBroker | null>(null);
+  const [angelClientCode, setAngelClientCode] = useState("");
+  const [angelPassword, setAngelPassword] = useState("");
+  const [angelApiKey, setAngelApiKey] = useState("");
+  const [angelTotpSecret, setAngelTotpSecret] = useState("");
+  const [dhanClientId, setDhanClientId] = useState("");
+  const [dhanAccessToken, setDhanAccessToken] = useState("");
+
+  const [editingField, setEditingField] = useState<{
+    broker: SupportedBroker;
+    field: string;
+    value: string;
+  } | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState<SupportedBroker | null>(null);
+  const [busyBroker, setBusyBroker] = useState<SupportedBroker | null>(null);
+
+  const loadBrokers = useCallback(async () => {
+    setIsLoadingConns(true);
+    try {
+      const list = await fetchAndMigrateBrokerConnections();
+      setConnections(list);
+    } finally {
+      setIsLoadingConns(false);
+    }
+  }, []);
 
   useEffect(() => {
     const prefCurrency = localStorage.getItem("pref_currency");
@@ -20,7 +79,9 @@ export default function SettingsPage() {
     if (prefCapital) setStartingCapital(prefCapital);
     if (prefLot) setDefaultNiftyLot(prefLot);
     if (prefName) setTraderName(prefName);
-  }, []);
+
+    loadBrokers();
+  }, [loadBrokers]);
 
   const handleSave = () => {
     localStorage.setItem("pref_currency", currency);
@@ -32,6 +93,463 @@ export default function SettingsPage() {
     setTimeout(() => setSaved(false), 2500);
   };
 
+  const handleConnectNewBroker = async (broker: SupportedBroker) => {
+    setBusyBroker(broker);
+    setBrokerNotice(null);
+    try {
+      const credentials =
+        broker === "ANGEL_ONE"
+          ? {
+              clientCode: angelClientCode.trim().toUpperCase(),
+              password: angelPassword.trim(),
+              apiKey: angelApiKey.trim(),
+              totpSecret: angelTotpSecret.trim(),
+            }
+          : {
+              clientId: dhanClientId.trim(),
+              accessToken: dhanAccessToken.trim(),
+            };
+
+      const res = await fetch("/api/broker/connections", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ broker, credentials }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to save broker connection.");
+      }
+
+      setSetupBroker(null);
+      setAngelPassword("");
+      setAngelTotpSecret("");
+      setDhanAccessToken("");
+      setBrokerNotice({
+        type: "success",
+        text: `${broker === "ANGEL_ONE" ? "Angel One" : "Dhan"} saved securely in database! It will stay connected across all devices until you remove it.`,
+      });
+      await loadBrokers();
+    } catch (err: any) {
+      setBrokerNotice({ type: "error", text: err.message || "Could not save broker." });
+    } finally {
+      setBusyBroker(null);
+    }
+  };
+
+  const handleUpdateSingleField = async () => {
+    if (!editingField || !editingField.value.trim()) {
+      setBrokerNotice({ type: "error", text: "Please enter the updated field value." });
+      return;
+    }
+
+    setBusyBroker(editingField.broker);
+    setBrokerNotice(null);
+    try {
+      const res = await fetch("/api/broker/connections", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          broker: editingField.broker,
+          credentials: { [editingField.field]: editingField.value.trim() },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to update field.");
+      }
+
+      setEditingField(null);
+      setBrokerNotice({
+        type: "success",
+        text: "Updated successfully in database! All other saved fields remained intact.",
+      });
+      await loadBrokers();
+    } catch (err: any) {
+      setBrokerNotice({ type: "error", text: err.message || "Update failed." });
+    } finally {
+      setBusyBroker(null);
+    }
+  };
+
+  const handleRemoveBroker = async (broker: SupportedBroker) => {
+    setBusyBroker(broker);
+    setBrokerNotice(null);
+    try {
+      const res = await fetch(`/api/broker/connections?broker=${broker}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Failed to remove broker.");
+      }
+      if (broker === "ANGEL_ONE") localStorage.removeItem("trading_os_angel_creds");
+      if (broker === "DHAN") localStorage.removeItem("trading_os_dhan_creds");
+      setConfirmRemove(null);
+      setEditingField(null);
+      setBrokerNotice({
+        type: "success",
+        text: `${broker === "ANGEL_ONE" ? "Angel One" : "Dhan"} removed from your account.`,
+      });
+      await loadBrokers();
+    } catch (err: any) {
+      setBrokerNotice({ type: "error", text: err.message || "Could not remove broker." });
+    } finally {
+      setBusyBroker(null);
+    }
+  };
+
+  const renderBrokerCard = (broker: SupportedBroker, title: string, desc: string) => {
+    const conn = connections.find((c) => c.broker === broker);
+    const isBusy = busyBroker === broker;
+    const isEditingThis = editingField?.broker === broker;
+    const activeFieldKey =
+      isEditingThis
+        ? editingField.field
+        : conn?.status === "NEEDS_UPDATE"
+        ? conn.needsUpdateField
+        : null;
+    const activeFieldMeta = activeFieldKey ? getBrokerFieldMeta(broker, activeFieldKey) : null;
+    const allFields = Object.values(BROKER_FIELD_META[broker]);
+
+    return (
+      <div key={broker} className="card-elevated p-4 rounded-xl border border-border/50 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-start gap-2.5">
+            <div
+              className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 ${
+                conn
+                  ? conn.status === "NEEDS_UPDATE"
+                    ? "bg-warn/15 text-warn"
+                    : "bg-profit/15 text-profit"
+                  : "bg-surface text-muted border border-border-solid"
+              }`}
+            >
+              {conn ? (
+                conn.status === "NEEDS_UPDATE" ? (
+                  <AlertTriangle className="h-4.5 w-4.5" />
+                ) : (
+                  <CheckCircle2 className="h-4.5 w-4.5" />
+                )
+              ) : (
+                <Zap className="h-4.5 w-4.5" />
+              )}
+            </div>
+            <div>
+              <div className="text-xs sm:text-sm font-bold text-clean flex items-center gap-2 flex-wrap">
+                <span>{title}</span>
+                {conn ? (
+                  <span
+                    className={`badge text-[9px] font-bold ${
+                      conn.status === "NEEDS_UPDATE" ? "badge-warn" : "badge-profit"
+                    }`}
+                  >
+                    {conn.status === "NEEDS_UPDATE"
+                      ? `Needs ${getBrokerFieldMeta(broker, conn.needsUpdateField || "").label}`
+                      : `Connected • ${conn.accountLabel || "Saved"}`}
+                  </span>
+                ) : (
+                  <span className="badge text-[9px] bg-surface text-dim border border-border/40">
+                    Not Connected
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-muted mt-0.5">
+                {conn
+                  ? conn.lastSyncedAt
+                    ? `Last synced: ${new Date(conn.lastSyncedAt).toLocaleString()} • Encrypted in DB`
+                    : "Saved encrypted in PostgreSQL across all devices until removed."
+                  : desc}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {conn ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isEditingThis) {
+                      setEditingField(null);
+                    } else {
+                      setEditingField({
+                        broker,
+                        field:
+                          conn.needsUpdateField ||
+                          (broker === "ANGEL_ONE" ? "password" : "accessToken"),
+                        value: "",
+                      });
+                      setConfirmRemove(null);
+                    }
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-surface hover:bg-card border border-border-solid text-[11px] font-semibold text-soft hover:text-clean cursor-pointer transition-colors"
+                >
+                  {isEditingThis ? "Cancel" : "Update Field"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmRemove(confirmRemove === broker ? null : broker)}
+                  className="px-2.5 py-1.5 rounded-lg bg-surface hover:bg-loss/15 border border-border-solid hover:border-loss/30 text-[11px] font-semibold text-muted hover:text-loss cursor-pointer transition-colors flex items-center gap-1"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Remove</span>
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setSetupBroker(setupBroker === broker ? null : broker)}
+                className="btn-primary px-3 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>{setupBroker === broker ? "Close" : "Connect Once"}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Confirm Removal Drawer */}
+        {conn && confirmRemove === broker && (
+          <div className="p-3 rounded-lg bg-loss/10 border border-loss/30 flex items-center justify-between gap-2 text-xs">
+            <span className="text-[11px] font-semibold text-loss">
+              Remove {title} from your account? Auto-sync & 1-click fill will pause until re-added.
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setConfirmRemove(null)}
+                disabled={isBusy}
+                className="px-2.5 py-1 rounded-lg bg-surface text-[11px] font-semibold text-soft cursor-pointer"
+              >
+                Keep
+              </button>
+              <button
+                type="button"
+                onClick={() => handleRemoveBroker(broker)}
+                disabled={isBusy}
+                className="px-2.5 py-1 rounded-lg bg-loss text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+              >
+                {isBusy ? "Removing..." : "Confirm Remove"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Single-Field Update Drawer */}
+        {conn && (isEditingThis || (conn.status === "NEEDS_UPDATE" && activeFieldMeta)) && (
+          <div className="p-3 rounded-xl bg-surface/80 border border-warn/40 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-xs font-bold text-clean flex items-center gap-1.5">
+                <KeyRound className="h-3.5 w-3.5 text-warn" />
+                <span>
+                  Update {activeFieldMeta?.label} (other saved details stay intact)
+                </span>
+              </span>
+              {allFields.length > 1 && (
+                <div className="flex items-center gap-1 flex-wrap">
+                  {allFields.map((f) => (
+                    <button
+                      key={f.key}
+                      type="button"
+                      onClick={() => setEditingField({ broker, field: f.key, value: "" })}
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-semibold cursor-pointer ${
+                        activeFieldMeta?.key === f.key
+                          ? "bg-warn/20 text-warn border border-warn/40"
+                          : "bg-card text-muted hover:text-clean border border-border/40"
+                      }`}
+                    >
+                      {f.key === "clientCode"
+                        ? "Client ID"
+                        : f.key === "password"
+                        ? "PIN/Pass"
+                        : f.key === "apiKey"
+                        ? "API Key"
+                        : f.key === "totpSecret"
+                        ? "TOTP"
+                        : f.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {activeFieldMeta && (
+              <>
+                <p className="text-[11px] text-muted">{activeFieldMeta.hint}</p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  {activeFieldMeta.type === "textarea" ? (
+                    <textarea
+                      value={isEditingThis ? editingField.value : ""}
+                      onChange={(e) =>
+                        setEditingField({
+                          broker,
+                          field: activeFieldMeta.key,
+                          value: e.target.value,
+                        })
+                      }
+                      placeholder={activeFieldMeta.placeholder}
+                      rows={2}
+                      className="input-field flex-1 text-xs py-2 font-mono resize-none"
+                    />
+                  ) : (
+                    <input
+                      type={activeFieldMeta.type}
+                      value={isEditingThis ? editingField.value : ""}
+                      onChange={(e) =>
+                        setEditingField({
+                          broker,
+                          field: activeFieldMeta.key,
+                          value:
+                            activeFieldMeta.key === "clientCode"
+                              ? e.target.value.toUpperCase()
+                              : e.target.value,
+                        })
+                      }
+                      placeholder={activeFieldMeta.placeholder}
+                      className="input-field flex-1 text-xs py-2 font-mono"
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!isEditingThis) {
+                        setEditingField({ broker, field: activeFieldMeta.key, value: "" });
+                      } else {
+                        handleUpdateSingleField();
+                      }
+                    }}
+                    disabled={isBusy || (isEditingThis && !editingField.value.trim())}
+                    className="btn-primary px-4 py-2 rounded-lg text-xs font-bold shrink-0 cursor-pointer disabled:opacity-50"
+                  >
+                    {isBusy ? "Saving..." : "Save Update"}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* First-time Setup Form */}
+        {!conn && setupBroker === broker && (
+          <div className="p-3.5 rounded-xl bg-surface/70 border border-border/50 space-y-3">
+            {broker === "ANGEL_ONE" ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <div>
+                  <span className="label text-[11px]">Client Code</span>
+                  <input
+                    value={angelClientCode}
+                    onChange={(e) => setAngelClientCode(e.target.value.toUpperCase())}
+                    placeholder="e.g. A123456"
+                    className="input-field text-xs py-2 font-mono uppercase"
+                  />
+                </div>
+                <div>
+                  <span className="label text-[11px]">Password or 4-Digit MPIN</span>
+                  <input
+                    type="password"
+                    value={angelPassword}
+                    onChange={(e) => setAngelPassword(e.target.value)}
+                    placeholder="••••"
+                    className="input-field text-xs py-2 font-mono"
+                  />
+                </div>
+                <div>
+                  <span className="label text-[11px]">SmartAPI Key</span>
+                  <input
+                    value={angelApiKey}
+                    onChange={(e) => setAngelApiKey(e.target.value)}
+                    placeholder="SmartAPI Key"
+                    className="input-field text-xs py-2 font-mono"
+                  />
+                </div>
+                <div>
+                  <span className="label text-[11px] flex items-center justify-between">
+                    <span>TOTP Secret Key</span>
+                    <a
+                      href="https://smartapi.angelbroking.com"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[10px] text-accent hover:underline flex items-center gap-0.5"
+                    >
+                      Portal <ExternalLink className="h-2.5 w-2.5" />
+                    </a>
+                  </span>
+                  <input
+                    type="password"
+                    value={angelTotpSecret}
+                    onChange={(e) => setAngelTotpSecret(e.target.value)}
+                    placeholder="Base32 TOTP Secret"
+                    className="input-field text-xs py-2 font-mono"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2.5 text-xs">
+                <div>
+                  <span className="label text-[11px]">Dhan Client ID</span>
+                  <input
+                    value={dhanClientId}
+                    onChange={(e) => setDhanClientId(e.target.value)}
+                    placeholder="e.g. 1100123456"
+                    className="input-field text-xs py-2 font-mono"
+                  />
+                </div>
+                <div>
+                  <span className="label text-[11px] flex items-center justify-between">
+                    <span>Access Token</span>
+                    <a
+                      href="https://web.dhan.co"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[10px] text-ai hover:underline flex items-center gap-0.5"
+                    >
+                      Dhan Portal <ExternalLink className="h-2.5 w-2.5" />
+                    </a>
+                  </span>
+                  <textarea
+                    value={dhanAccessToken}
+                    onChange={(e) => setDhanAccessToken(e.target.value)}
+                    placeholder="Paste your Dhan Access Token"
+                    rows={2}
+                    className="input-field text-xs py-2 font-mono resize-none"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setSetupBroker(null)}
+                className="px-3 py-1.5 rounded-lg text-xs text-muted hover:text-clean cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => handleConnectNewBroker(broker)}
+                disabled={isBusy}
+                className="btn-primary px-4 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {isBusy ? (
+                  <>
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                    <span>Saving...</span>
+                  </>
+                ) : (
+                  <>
+                    <Save className="h-3.5 w-3.5" />
+                    <span>Save Encrypted to DB</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-6 max-w-3xl">
       <div className="flex items-center justify-between">
@@ -40,7 +558,7 @@ export default function SettingsPage() {
             <SettingsIcon className="h-5 w-5 text-accent" /> Account Settings
           </h1>
           <p className="text-xs text-muted mt-0.5">
-            Configure your trading capital, currency preferences, and default lot presets.
+            Configure your trading capital, currency preferences, default lot presets, and connected brokers.
           </p>
         </div>
         <button
@@ -119,6 +637,55 @@ export default function SettingsPage() {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Connected Brokers (Persistent Encrypted DB Storage) */}
+      <div className="card-top-accent p-5 space-y-4">
+        <div>
+          <h2 className="text-sm font-semibold text-clean flex items-center gap-2">
+            <Zap className="h-4 w-4 text-accent" /> Connected Brokers (Saved Once in DB)
+          </h2>
+          <p className="text-[11px] text-muted mt-0.5">
+            Connect once and use across laptop and mobile. Encrypted credentials are never removed until you click Remove.
+          </p>
+        </div>
+
+        {brokerNotice && (
+          <div
+            className={`p-3 rounded-xl text-xs font-semibold flex items-center gap-2 border ${
+              brokerNotice.type === "success"
+                ? "bg-profit/15 border-profit/30 text-profit"
+                : "bg-loss/15 border-loss/30 text-loss"
+            }`}
+          >
+            {brokerNotice.type === "success" ? (
+              <Check className="h-4 w-4 shrink-0" />
+            ) : (
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+            )}
+            <span>{brokerNotice.text}</span>
+          </div>
+        )}
+
+        {isLoadingConns ? (
+          <div className="py-6 text-center text-xs text-muted flex items-center justify-center gap-2">
+            <RefreshCw className="h-4 w-4 animate-spin text-accent" />
+            <span>Loading saved broker connections...</span>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {renderBrokerCard(
+              "ANGEL_ONE",
+              "Angel One (SmartAPI)",
+              "Auto-generates dynamic TOTP login. Connect once permanently."
+            )}
+            {renderBrokerCard(
+              "DHAN",
+              "Dhan (DhanHQ)",
+              "Fast API trade sync. Only asks for a fresh token if Dhan expires it."
+            )}
+          </div>
+        )}
       </div>
 
       {/* Integration Status */}
