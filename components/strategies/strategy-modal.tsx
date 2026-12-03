@@ -12,6 +12,7 @@ import {
   FileText,
   CheckCircle2,
   Layers,
+  History,
 } from "lucide-react";
 import {
   createStrategy,
@@ -67,6 +68,7 @@ export function StrategyModal({
   const [targetRR, setTargetRR] = useState("2.0");
   const [ruleItems, setRuleItems] = useState<string[]>([]);
   const [newRule, setNewRule] = useState("");
+  const [markAsNewVersion, setMarkAsNewVersion] = useState(true);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -81,6 +83,7 @@ export function StrategyModal({
       setTimeframe(strategy.timeframe || "");
       setMarket(strategy.market || "");
       setTargetRR(strategy.targetRR?.toString() || "2.0");
+      setMarkAsNewVersion(true);
       try {
         const parsed = JSON.parse(strategy.rules || "[]");
         setRuleItems(Array.isArray(parsed) ? parsed : []);
@@ -94,6 +97,7 @@ export function StrategyModal({
       setMarket("");
       setTargetRR("2.0");
       setRuleItems([]);
+      setMarkAsNewVersion(true);
     }
   }, [strategy, isOpen]);
 
@@ -134,7 +138,7 @@ export function StrategyModal({
       />
 
       {/* Modal */}
-      <div className="relative w-full max-w-lg bg-card border border-border-solid rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+      <div className="relative w-full max-w-2xl bg-card border border-border-solid rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         {/* Header */}
         <div className="flex items-center justify-between p-5 border-b border-border-solid">
           <div className="flex items-center gap-2.5">
@@ -145,10 +149,26 @@ export function StrategyModal({
               <h2 className="text-base font-bold text-clean">
                 {isEdit ? "Edit Strategy" : "Create Strategy"}
               </h2>
-              <p className="text-[11px] text-muted">
-                {isEdit
-                  ? "Update your strategy playbook"
-                  : "Define your trading edge"}
+              <p className="text-[11px] text-muted flex items-center gap-1.5 flex-wrap">
+                <span>
+                  {isEdit
+                    ? "Update your strategy playbook"
+                    : "Define your trading edge"}
+                </span>
+                {isEdit && strategy && (
+                  <span className="inline-flex items-center gap-1 text-[10px] text-dim font-mono">
+                    · Last updated{" "}
+                    {new Date(
+                      strategy.lastRulesUpdatedAt || strategy.updatedAt
+                    ).toLocaleString([], {
+                      month: "short",
+                      day: "numeric",
+                      year: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </span>
+                )}
               </p>
             </div>
           </div>
@@ -162,7 +182,7 @@ export function StrategyModal({
         </div>
 
         {/* Form */}
-        <form action={formAction} className="p-5 space-y-4 max-h-[70vh] overflow-y-auto">
+        <form action={formAction} className="p-5 space-y-4 max-h-[78vh] overflow-y-auto">
           {/* Hidden fields */}
           <input type="hidden" name="name" value={name} />
           <input type="hidden" name="description" value={description} />
@@ -173,6 +193,11 @@ export function StrategyModal({
             type="hidden"
             name="rules"
             value={JSON.stringify(ruleItems)}
+          />
+          <input
+            type="hidden"
+            name="markAsNewVersion"
+            value={markAsNewVersion ? "true" : "false"}
           />
 
           {/* Error message */}
@@ -198,11 +223,12 @@ export function StrategyModal({
 
           <div>
             <SmartTextarea
-              label="Description & Rules"
+              label="Description & Playbook Rules"
+              templateMode="strategy"
               value={description}
               onChange={setDescription}
-              placeholder="Describe strategy setup, entry rules, indicators (VWAP, EMA, RSI), and edge..."
-              minRows={3}
+              placeholder="Write or paste your strategy rules — use Bold, Headings (###), Highlights, or click Auto-Format to structure automatically..."
+              minRows={6}
             />
           </div>
 
@@ -315,6 +341,26 @@ export function StrategyModal({
               </button>
             </div>
           </div>
+
+          {isEdit && (
+            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-surface/80 border border-border-solid/70 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={markAsNewVersion}
+                onChange={(e) => setMarkAsNewVersion(e.target.checked)}
+                className="mt-0.5 rounded border-border text-accent focus:ring-0 cursor-pointer"
+              />
+              <div className="space-y-0.5">
+                <div className="text-xs font-semibold text-clean flex items-center gap-1.5">
+                  <History className="h-3.5 w-3.5 text-accent" />
+                  <span>Mark as Setup Update (track Before vs After PnL from now)</span>
+                </div>
+                <p className="text-[10px] text-muted leading-relaxed">
+                  Keep checked when changing rules or parameters so you can compare PnL &amp; Win Rate before vs after this update. Uncheck for minor typo fixes.
+                </p>
+              </div>
+            </label>
+          )}
 
           {/* Submit */}
           <div className="pt-2 flex gap-2">

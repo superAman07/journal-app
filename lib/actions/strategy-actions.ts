@@ -70,6 +70,8 @@ export async function updateStrategy(
       return { success: false, message: "Strategy name is required." };
     }
 
+    const markAsNewVersion = formData.get("markAsNewVersion") !== "false";
+
     await prisma.strategy.update({
       where: { id: strategyId, userId: session.user.id },
       data: {
@@ -81,6 +83,7 @@ export async function updateStrategy(
           ? parseFloat(formData.get("targetRR") as string)
           : 2.0,
         rules: (formData.get("rules") as string) || null,
+        ...(markAsNewVersion ? { lastRulesUpdatedAt: new Date() } : {}),
       },
     });
 
@@ -190,6 +193,7 @@ export type StrategyWithMetrics = {
   targetRR: number | null;
   rules: string | null;
   isArchived: boolean;
+  lastRulesUpdatedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
   // Computed metrics
@@ -201,7 +205,15 @@ export type StrategyWithMetrics = {
   avgRR: number;
   profitFactor: number;
   rank: number;
-  trades: { pnl: number; market: string; outcome: string; actualRR: number }[];
+  trades: {
+    pnl: number;
+    market: string;
+    outcome: string;
+    actualRR: number;
+    date: Date;
+    entryTime: Date | null;
+    createdAt: Date;
+  }[];
 };
 
 export async function getUserStrategies(): Promise<StrategyWithMetrics[]> {
@@ -217,6 +229,9 @@ export async function getUserStrategies(): Promise<StrategyWithMetrics[]> {
           pnl: true,
           actualRR: true,
           market: true,
+          date: true,
+          entryTime: true,
+          createdAt: true,
         },
       },
     },
@@ -251,6 +266,7 @@ export async function getUserStrategies(): Promise<StrategyWithMetrics[]> {
       targetRR: s.targetRR,
       rules: s.rules,
       isArchived: s.isArchived,
+      lastRulesUpdatedAt: s.lastRulesUpdatedAt,
       createdAt: s.createdAt,
       updatedAt: s.updatedAt,
       totalTrades,
@@ -261,7 +277,15 @@ export async function getUserStrategies(): Promise<StrategyWithMetrics[]> {
       avgRR: parseFloat(avgRR.toFixed(2)),
       profitFactor: profitFactor === Infinity ? 999 : parseFloat(profitFactor.toFixed(2)),
       rank: 0,
-      trades: s.trades.map((t) => ({ pnl: t.pnl, market: t.market, outcome: t.outcome, actualRR: t.actualRR })),
+      trades: s.trades.map((t) => ({
+        pnl: t.pnl,
+        market: t.market,
+        outcome: t.outcome,
+        actualRR: t.actualRR,
+        date: t.date,
+        entryTime: t.entryTime,
+        createdAt: t.createdAt,
+      })),
     };
   });
 
