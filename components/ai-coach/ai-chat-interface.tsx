@@ -248,23 +248,101 @@ export function AIChatInterface({
     }
   }, [initialSavedChats]);
 
-  // Restore temporary active chat from sessionStorage (persists across hard reload & network drop, clears when tab is closed)
+  // Restore persistent local draft chat from localStorage (survives reload, network drops, & accidental tab close; never auto-saved to DB until user clicks Save)
+  const hasHydratedDraftRef = useRef(false);
+
+  const saveDraftToLocalStorage = (
+    msgs: Message[],
+    chatId: string,
+    title: string,
+    savedCount?: number
+  ) => {
+    const cleanMsgs = msgs.map((m) => ({ ...m, isTyping: false }));
+    try {
+      localStorage.setItem("trading_journal_draft_chat", JSON.stringify(cleanMsgs));
+    } catch {
+      // Quota fallback: retain all text & file summaries + latest 6 screenshots so conversation is never lost
+      try {
+        let keptImages = 0;
+        const trimmed = [...cleanMsgs]
+          .reverse()
+          .map((m) => {
+            if (m.imageUrl && m.imageUrl.startsWith("data:image/")) {
+              if (keptImages < 6) {
+                keptImages++;
+                return m;
+              }
+              return { ...m, imageUrl: undefined };
+            }
+            return m;
+          })
+          .reverse();
+        localStorage.setItem("trading_journal_draft_chat", JSON.stringify(trimmed));
+      } catch {
+        // Last resort: text-only messages
+        try {
+          const textOnly = cleanMsgs.map(({ imageUrl: _i, screenshotUrl: _s, ...rest }) => rest);
+          localStorage.setItem("trading_journal_draft_chat", JSON.stringify(textOnly));
+        } catch {
+          // ignore if storage completely blocked
+        }
+      }
+    }
+
+    try {
+      if (chatId) localStorage.setItem("trading_journal_draft_chat_id", chatId);
+      else localStorage.removeItem("trading_journal_draft_chat_id");
+
+      if (title) localStorage.setItem("trading_journal_draft_chat_title", title);
+      else localStorage.removeItem("trading_journal_draft_chat_title");
+
+      if (typeof savedCount === "number") {
+        localStorage.setItem("trading_journal_draft_chat_saved_count", String(savedCount));
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const clearLocalDraftStorage = () => {
+    try {
+      localStorage.removeItem("trading_journal_draft_chat");
+      localStorage.removeItem("trading_journal_draft_chat_id");
+      localStorage.removeItem("trading_journal_draft_chat_title");
+      localStorage.removeItem("trading_journal_draft_chat_saved_count");
+      localStorage.removeItem("trading_journal_draft_input");
+      sessionStorage.removeItem("trading_journal_temp_chat");
+      sessionStorage.removeItem("trading_journal_temp_chat_id");
+      sessionStorage.removeItem("trading_journal_temp_chat_title");
+      sessionStorage.removeItem("trading_journal_temp_chat_saved_count");
+    } catch {
+      // ignore
+    }
+  };
+
   useEffect(() => {
     try {
       let restoredCount = 0;
-      const tempChat = sessionStorage.getItem("trading_journal_temp_chat");
-      if (tempChat) {
-        const parsed = JSON.parse(tempChat);
+      const savedDraft =
+        localStorage.getItem("trading_journal_draft_chat") ||
+        sessionStorage.getItem("trading_journal_temp_chat");
+      if (savedDraft) {
+        const parsed = JSON.parse(savedDraft);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          setMessages(parsed);
-          restoredCount = parsed.length;
+          const normalized = parsed.map((m: Message) => ({ ...m, isTyping: false }));
+          setMessages(normalized);
+          restoredCount = normalized.length;
         }
       }
 
-      const tempId = sessionStorage.getItem("trading_journal_temp_chat_id");
-      if (tempId) {
-        setCurrentChatId(tempId);
-        const savedCount = sessionStorage.getItem("trading_journal_temp_chat_saved_count");
+      const savedId =
+        localStorage.getItem("trading_journal_draft_chat_id") ||
+        sessionStorage.getItem("trading_journal_temp_chat_id");
+      if (savedId) {
+        setCurrentChatId(savedId);
+        const savedCount =
+          localStorage.getItem("trading_journal_draft_chat_saved_count") ||
+          sessionStorage.getItem("trading_journal_temp_chat_saved_count");
         if (savedCount) {
           setLastSavedMessageCount(Number(savedCount));
         } else if (restoredCount > 0) {
@@ -272,31 +350,41 @@ export function AIChatInterface({
         }
       }
 
-      const tempTitle = sessionStorage.getItem("trading_journal_temp_chat_title");
-      if (tempTitle) {
-        setCurrentChatTitle(tempTitle);
+      const savedTitle =
+        localStorage.getItem("trading_journal_draft_chat_title") ||
+        sessionStorage.getItem("trading_journal_temp_chat_title");
+      if (savedTitle) {
+        setCurrentChatTitle(savedTitle);
+      }
+
+      const savedInputDraft = localStorage.getItem("trading_journal_draft_input");
+      if (savedInputDraft) {
+        setInput(savedInputDraft);
       }
     } catch (e) {
-      console.error("Error restoring temp chat from sessionStorage:", e);
+      console.error("Error restoring draft chat from localStorage:", e);
+    } finally {
+      hasHydratedDraftRef.current = true;
     }
   }, []);
 
-  // Auto-sync active temporary conversation to sessionStorage on every message change
+  // Auto-persist active browser conversation to localStorage on every change (never touches DB until user clicks Save)
   useEffect(() => {
-    try {
-      if (messages.length > 1 || (messages.length === 1 && messages[0].role === "user")) {
-        sessionStorage.setItem("trading_journal_temp_chat", JSON.stringify(messages));
-        if (currentChatId) {
-          sessionStorage.setItem("trading_journal_temp_chat_id", currentChatId);
-        }
-        if (currentChatTitle) {
-          sessionStorage.setItem("trading_journal_temp_chat_title", currentChatTitle);
-        }
-      }
-    } catch (e) {
-      console.error("Error auto-saving temp chat to sessionStorage:", e);
+    if (!hasHydratedDraftRef.current) return;
+    if (messages.length > 1 || (messages.length === 1 && messages[0].role === "user")) {
+      saveDraftToLocalStorage(messages, currentChatId, currentChatTitle);
     }
   }, [messages, currentChatId, currentChatTitle]);
+
+  useEffect(() => {
+    if (!hasHydratedDraftRef.current) return;
+    try {
+      if (input) localStorage.setItem("trading_journal_draft_input", input);
+      else localStorage.removeItem("trading_journal_draft_input");
+    } catch {
+      // ignore
+    }
+  }, [input]);
 
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -569,13 +657,7 @@ export function AIChatInterface({
       setCurrentChatTitle(savedTitle);
       setLastSavedMessageCount(totalMessages);
 
-      try {
-        sessionStorage.setItem("trading_journal_temp_chat_id", savedId);
-        sessionStorage.setItem("trading_journal_temp_chat_title", savedTitle);
-        sessionStorage.setItem("trading_journal_temp_chat_saved_count", String(totalMessages));
-      } catch {
-        // ignore storage quota
-      }
+      saveDraftToLocalStorage(sanitizedClientMessages, savedId, savedTitle, totalMessages);
 
       const newSession: SavedChatSession = {
         id: savedId,
@@ -638,12 +720,12 @@ export function AIChatInterface({
     setCurrentChatId(session.id);
     setCurrentChatTitle(session.title);
     setLastSavedMessageCount(session.messages.length);
-    try {
-      sessionStorage.setItem("trading_journal_temp_chat_id", session.id);
-      sessionStorage.setItem("trading_journal_temp_chat_title", session.title);
-      sessionStorage.setItem("trading_journal_temp_chat", JSON.stringify(session.messages));
-      sessionStorage.setItem("trading_journal_temp_chat_saved_count", String(session.messages.length));
-    } catch {}
+    saveDraftToLocalStorage(
+      session.messages,
+      session.id,
+      session.title,
+      session.messages.length
+    );
     setMessages(session.messages);
     if (session.tradeId) {
       setSelectedTradeId(session.tradeId);
@@ -678,7 +760,11 @@ export function AIChatInterface({
     if (currentChatId === id) {
       setCurrentChatId("");
       setCurrentChatTitle("");
+      setLastSavedMessageCount(0);
       try {
+        localStorage.removeItem("trading_journal_draft_chat_id");
+        localStorage.removeItem("trading_journal_draft_chat_title");
+        localStorage.removeItem("trading_journal_draft_chat_saved_count");
         sessionStorage.removeItem("trading_journal_temp_chat_id");
         sessionStorage.removeItem("trading_journal_temp_chat_title");
       } catch {}
@@ -706,15 +792,11 @@ export function AIChatInterface({
   };
 
   const handleNewChat = () => {
-    try {
-      sessionStorage.removeItem("trading_journal_temp_chat");
-      sessionStorage.removeItem("trading_journal_temp_chat_id");
-      sessionStorage.removeItem("trading_journal_temp_chat_title");
-      sessionStorage.removeItem("trading_journal_temp_chat_saved_count");
-    } catch {}
+    clearLocalDraftStorage();
     setCurrentChatId("");
     setCurrentChatTitle("");
     setLastSavedMessageCount(0);
+    setInput("");
     setAttachedImage(null);
     setAttachedFile(null);
     setFileParseError("");
@@ -1023,6 +1105,9 @@ export function AIChatInterface({
 
     setMessages([...historyBefore, updatedUserMsg]);
     setLastSavedMessageCount(0);
+    try {
+      localStorage.setItem("trading_journal_draft_chat_saved_count", "0");
+    } catch {}
 
     await executeAIRequest(historyBefore, updatedUserMsg, preservedImageUrl);
   };
@@ -1299,25 +1384,33 @@ export function AIChatInterface({
         )}
       </div>
 
-      {/* Active Loaded Session Breadcrumb Bar (Transparent background, full title, zero clutter in top bar) */}
-      {activeTab === "chat" && currentChatId && (
+      {/* Active Session / Browser Draft Breadcrumb Bar */}
+      {activeTab === "chat" && (currentChatId || hasUserMessages) && (
         <div className="flex items-center justify-between px-2 py-0.5 text-xs text-muted font-medium bg-transparent animate-in fade-in">
           <div className="flex items-center gap-1.5 sm:gap-2 truncate min-w-0">
             <Bookmark className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-ai shrink-0" />
-            <span className="text-dim text-[10px] sm:text-[11px] font-mono hidden xs:inline">Session:</span>
-            <span className="text-clean font-semibold truncate max-w-[130px] sm:max-w-md md:max-w-xl text-[11px] sm:text-xs">
-              &ldquo;{currentChatTitle || "Saved Session"}&rdquo;
-            </span>
+            {currentChatId ? (
+              <>
+                <span className="text-dim text-[10px] sm:text-[11px] font-mono hidden xs:inline">Session:</span>
+                <span className="text-clean font-semibold truncate max-w-[130px] sm:max-w-md md:max-w-xl text-[11px] sm:text-xs">
+                  &ldquo;{currentChatTitle || "Saved Session"}&rdquo;
+                </span>
+              </>
+            ) : (
+              <span className="text-soft font-semibold truncate text-[11px] sm:text-xs">
+                Local Browser Draft
+              </span>
+            )}
             <span className="text-[9px] sm:text-[10px] bg-ai/15 text-ai px-1.5 py-0.2 rounded-full font-mono font-bold shrink-0">
               {messages.length} msgs
             </span>
-            {!hasUnsavedChanges ? (
+            {currentChatId && !hasUnsavedChanges ? (
               <span className="hidden sm:inline-flex text-[10px] text-profit font-semibold items-center gap-1 bg-profit/10 px-2 py-0.5 rounded-full shrink-0">
                 <Check className="h-2.5 w-2.5" /> Synced with DB
               </span>
             ) : (
               <span className="hidden sm:inline-flex text-[10px] text-ai font-semibold items-center gap-1 bg-ai/10 px-2 py-0.5 rounded-full shrink-0">
-                ● Unsaved changes
+                ● Cached in browser (click Save for DB)
               </span>
             )}
           </div>
@@ -1325,7 +1418,7 @@ export function AIChatInterface({
             type="button"
             onClick={handleNewChat}
             className="text-[10px] sm:text-[11px] text-muted hover:text-accent flex items-center gap-1 hover:underline cursor-pointer shrink-0 ml-1.5 font-medium transition-colors"
-            title="Start a fresh chat"
+            title="Clear current draft and start a fresh chat"
           >
             <Plus className="h-3 w-3" /> <span className="hidden xs:inline">Start New Topic</span><span className="xs:hidden">New</span>
           </button>
