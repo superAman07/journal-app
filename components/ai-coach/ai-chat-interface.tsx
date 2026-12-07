@@ -25,10 +25,15 @@ import {
   Check,
   Pencil,
   Copy,
+  FileSpreadsheet,
 } from "lucide-react";
 import { FormattedMessage } from "./formatted-message";
 import { ReportCard } from "./report-card";
 import { saveChatToDB, saveChatChunkToDB, deleteSavedChatFromDB } from "@/lib/actions/ai-chat-actions";
+import {
+  analyzeUploadedFile,
+  AnalyzedFileAttachment,
+} from "@/lib/utils/backtest-analyzer";
 
 export interface TradeOption {
   id: string;
@@ -72,6 +77,7 @@ interface Message {
   isTyping?: boolean;
   imageUrl?: string;
   screenshotUrl?: string;
+  fileAttachment?: AnalyzedFileAttachment;
 }
 
 export interface SavedChatSession {
@@ -168,13 +174,18 @@ export function AIChatInterface({
   const [editingText, setEditingText] = useState<string>("");
   const [copiedMessageIdx, setCopiedMessageIdx] = useState<number | null>(null);
 
-  // Attached image state for clipboard paste and file upload
+  // Attached image & Excel/Backtest file state
   const [attachedImage, setAttachedImage] = useState<{
     url: string;
     name?: string;
   } | null>(null);
+  const [attachedFile, setAttachedFile] = useState<AnalyzedFileAttachment | null>(null);
+  const [isParsingFile, setIsParsingFile] = useState(false);
+  const [fileParseError, setFileParseError] = useState<string>("");
+  const [previewFileModal, setPreviewFileModal] = useState<AnalyzedFileAttachment | null>(null);
   const [previewModalUrl, setPreviewModalUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const dataFileInputRef = useRef<HTMLInputElement>(null);
 
   const selectedTrade = initialTrades.find((t) => t.id === selectedTradeId);
 
@@ -411,6 +422,45 @@ export function AIChatInterface({
     e.target.value = "";
   };
 
+  const handleDataFileProcess = async (file: File) => {
+    setIsParsingFile(true);
+    setFileParseError("");
+    try {
+      const analyzed = await analyzeUploadedFile(file);
+      setAttachedFile(analyzed);
+    } catch (err: any) {
+      setFileParseError(err?.message || "Could not read this file. Please try .xlsx, .csv, .json, or .txt.");
+    } finally {
+      setIsParsingFile(false);
+    }
+  };
+
+  const handleDataFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = "";
+    await handleDataFileProcess(file);
+  };
+
+  const handleDropFile = async (e: React.DragEvent) => {
+    e.preventDefault();
+    const file = e.dataTransfer?.files?.[0];
+    if (!file) return;
+    if (file.type.startsWith("image/")) {
+      const reader = new FileReader();
+      reader.onload = async (event) => {
+        const rawBase64 = event.target?.result as string;
+        if (rawBase64) {
+          const compressed = await compressImageBase64(rawBase64, 1400, 0.8);
+          setAttachedImage({ url: compressed, name: file.name });
+        }
+      };
+      reader.readAsDataURL(file);
+    } else {
+      await handleDataFileProcess(file);
+    }
+  };
+
   const handleSaveChat = async (forceNew = false) => {
     if (messages.length <= 1 && messages[0].role === "assistant") return;
 
@@ -439,6 +489,7 @@ export function AIChatInterface({
             role: m.role,
             content: m.content || "",
             imageUrl: img || undefined,
+            fileAttachment: m.fileAttachment || undefined,
             modelUsed: m.modelUsed,
             reasoning:
               m.reasoning && m.reasoning.length > 2000
@@ -665,6 +716,8 @@ export function AIChatInterface({
     setCurrentChatTitle("");
     setLastSavedMessageCount(0);
     setAttachedImage(null);
+    setAttachedFile(null);
+    setFileParseError("");
     setChartUrl("");
     setMessages([
       {
@@ -710,9 +763,26 @@ export function AIChatInterface({
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
-    setAiStage({ text: "Retrieving trade records & discipline history...", icon: "db" });
+    const activeFileAttachment =
+      currentUserMsg.fileAttachment ||
+      [...historyContext]
+        .reverse()
+        .find((m) => m.fileAttachment?.digestText)?.fileAttachment ||
+      null;
+
+    setAiStage({
+      text: activeFileAttachment
+        ? `Analyzing ${activeFileAttachment.rowCount.toLocaleString()} rows & quant metrics...`
+        : "Retrieving trade records & discipline history...",
+      icon: "db",
+    });
     const t1 = setTimeout(() => {
-      setAiStage({ text: "Analyzing risk-to-reward & execution psychology...", icon: "sparkles" });
+      setAiStage({
+        text: activeFileAttachment
+          ? "Detecting losing days, drawdown & edge leaks..."
+          : "Analyzing risk-to-reward & execution psychology...",
+        icon: "sparkles",
+      });
     }, 900);
     const t2 = setTimeout(() => {
       setAiStage({ text: "Synthesizing psychology coach response...", icon: "brain" });
@@ -745,7 +815,9 @@ export function AIChatInterface({
 
       const apiMessages = [...memoryHistory, currentUserMsg].map((m) => ({
         role: m.role,
-        content: m.content,
+        content: m.fileAttachment
+          ? `${m.content}\n[Attached File: ${m.fileAttachment.name}, ${m.fileAttachment.rowCount} rows]`
+          : m.content,
       }));
 
       const res = await fetch("/api/ai/chat", {
@@ -755,6 +827,16 @@ export function AIChatInterface({
           messages: apiMessages,
           tradeId: selectedTradeId || undefined,
           imageUrl: imageToSend,
+          fileContext: activeFileAttachment
+            ? {
+                name: activeFileAttachment.name,
+                fileType: activeFileAttachment.fileType,
+                rowCount: activeFileAttachment.rowCount,
+                sheetCount: activeFileAttachment.sheetCount,
+                isBacktest: activeFileAttachment.isBacktest,
+                digestText: activeFileAttachment.digestText,
+              }
+            : undefined,
           provider,
           model: model || undefined,
         }),
@@ -881,21 +963,35 @@ export function AIChatInterface({
 
   const handleSend = async (customText?: string) => {
     const textToSend = customText || input;
-    if ((!textToSend.trim() && !attachedImage) || isGenerating) return;
+    if ((!textToSend.trim() && !attachedImage && !attachedFile) || isGenerating || isParsingFile) return;
 
     const imageToSend = attachedImage?.url || chartUrl || undefined;
+    const fileToSend = !customText ? attachedFile || undefined : undefined;
+
+    const defaultPrompt = fileToSend
+      ? fileToSend.isBacktest
+        ? `Run an extreme institutional quant analysis on "${fileToSend.name}" (${fileToSend.rowCount} trades): evaluate edge viability, Profit Factor, Max Drawdown & losing streaks, pinpoint losing days/hours/setups, stress-test outlier reliance, compare against my live DB performance, and suggest concrete filter optimizations with a visual breakdown.`
+        : `Thoroughly analyze the uploaded file "${fileToSend.name}" (${fileToSend.rowCount} rows) and extract all key insights, patterns, anomalies, and actionable recommendations.`
+      : attachedImage
+      ? "Please review my chart screenshot."
+      : "";
 
     const userMsg: Message = {
       role: "user",
-      content: textToSend.trim() || (attachedImage ? "Please review my chart screenshot." : ""),
+      content: textToSend.trim() || defaultPrompt,
       imageUrl: attachedImage?.url || undefined,
+      fileAttachment: fileToSend,
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       date: new Date().toISOString().split("T")[0],
     };
 
     const currentHistory = [...messages];
     setMessages((prev) => [...prev, userMsg]);
-    if (!customText) setInput("");
+    if (!customText) {
+      setInput("");
+      setAttachedFile(null);
+      setFileParseError("");
+    }
     setAttachedImage(null);
     setChartUrl("");
 
@@ -907,6 +1003,7 @@ export function AIChatInterface({
 
     const targetMsg = messages[idx];
     const preservedImageUrl = targetMsg.imageUrl;
+    const preservedFileAttachment = targetMsg.fileAttachment;
     const newContent = editingText.trim();
 
     setEditingMessageIdx(null);
@@ -919,6 +1016,7 @@ export function AIChatInterface({
       role: "user",
       content: newContent,
       imageUrl: preservedImageUrl,
+      fileAttachment: preservedFileAttachment,
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       date: new Date().toISOString().split("T")[0],
     };
@@ -1242,6 +1340,16 @@ export function AIChatInterface({
         <>
           {/* Quick Prompts Bar */}
           <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-0.5 shrink-0 scrollbar-none -mx-1 px-1">
+            <button
+              type="button"
+              onClick={() => dataFileInputRef.current?.click()}
+              disabled={isGenerating || isParsingFile}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-profit/15 hover:bg-profit/25 border border-profit/35 text-[10px] sm:text-[11px] font-bold text-profit transition-all cursor-pointer whitespace-nowrap shrink-0"
+              title="Upload Excel (.xlsx, .xls), CSV, JSON, or TXT backtest file for quant analysis"
+            >
+              <FileSpreadsheet className="h-3 w-3" />
+              <span>Upload Excel Backtest</span>
+            </button>
             {quickPrompts.map((qp, i) => (
               <button
                 key={i}
@@ -1531,6 +1639,35 @@ export function AIChatInterface({
                                 </span>
                               </div>
                             )}
+                            {msg.fileAttachment && (
+                              <button
+                                type="button"
+                                onClick={() => setPreviewFileModal(msg.fileAttachment!)}
+                                className="mb-2 w-full text-left p-2.5 rounded-xl bg-surface/80 hover:bg-surface border border-profit/35 transition-all cursor-pointer flex items-center justify-between gap-2.5 shadow-xs"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <div className="h-8 w-8 rounded-lg bg-profit/15 text-profit flex items-center justify-center shrink-0">
+                                    <FileSpreadsheet className="h-4 w-4" />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="text-[11px] font-bold text-clean truncate">
+                                      {msg.fileAttachment.name}
+                                    </div>
+                                    <div className="text-[9px] text-muted font-mono truncate">
+                                      {msg.fileAttachment.rowCount.toLocaleString()} rows ·{" "}
+                                      {msg.fileAttachment.sheetCount} sheet
+                                      {msg.fileAttachment.sheetCount === 1 ? "" : "s"}
+                                      {msg.fileAttachment.quickStats
+                                        ? ` · WR ${msg.fileAttachment.quickStats.winRate}% · PF ${msg.fileAttachment.quickStats.profitFactor}`
+                                        : ""}
+                                    </div>
+                                  </div>
+                                </div>
+                                <span className="text-[9px] text-profit font-mono font-bold shrink-0">
+                                  View →
+                                </span>
+                              </button>
+                            )}
                             <div>{msg.content}</div>
                           </div>
                         ) : (
@@ -1634,6 +1771,8 @@ export function AIChatInterface({
 
         <div
           onPaste={handlePaste}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={handleDropFile}
           className="p-2 sm:p-4 bg-card border-t border-border/30 space-y-1.5 sm:space-y-2 shrink-0 relative"
         >
           {/* Centered Floating Stop Button (Always visible and positioned above the input box) */}
@@ -1710,6 +1849,61 @@ export function AIChatInterface({
             </div>
           )}
 
+          {fileParseError && (
+            <div className="flex items-center justify-between p-2 rounded-xl bg-loss/15 border border-loss/30 text-xs text-loss animate-in fade-in">
+              <span className="truncate">{fileParseError}</span>
+              <button
+                type="button"
+                onClick={() => setFileParseError("")}
+                className="p-0.5 hover:text-clean cursor-pointer shrink-0 ml-2"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {isParsingFile && (
+            <div className="flex items-center gap-2 p-2 rounded-xl bg-profit/10 border border-profit/30 text-xs text-profit animate-in fade-in">
+              <RefreshCw className="h-3.5 w-3.5 animate-spin shrink-0" />
+              <span className="font-semibold">Parsing spreadsheet &amp; computing quant backtest metrics locally...</span>
+            </div>
+          )}
+
+          {/* Attached Excel / Backtest File Preview Card */}
+          {attachedFile && (
+            <div className="flex items-center justify-between p-2 sm:p-2.5 rounded-lg sm:rounded-xl bg-profit/10 border border-profit/35 text-xs animate-in fade-in slide-in-from-bottom-2 shadow-xs">
+              <div
+                onClick={() => setPreviewFileModal(attachedFile)}
+                className="flex items-center gap-2 sm:gap-3 min-w-0 cursor-pointer flex-1"
+              >
+                <div className="h-9 w-9 sm:h-10 sm:w-10 rounded-lg bg-profit/20 text-profit flex items-center justify-center shrink-0">
+                  <FileSpreadsheet className="h-4.5 w-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="font-semibold text-clean flex items-center gap-1.5 text-[11px] sm:text-xs">
+                    <span className="truncate">{attachedFile.name}</span>
+                    <span className="badge badge-profit text-[9px] font-mono shrink-0">
+                      {attachedFile.rowCount.toLocaleString()} rows
+                    </span>
+                  </div>
+                  <div className="text-[9px] sm:text-[10px] text-dim font-mono truncate">
+                    {attachedFile.quickStats
+                      ? `Quant Ready • WR ${attachedFile.quickStats.winRate}% • PF ${attachedFile.quickStats.profitFactor} • Net ${attachedFile.quickStats.netPnL >= 0 ? "+" : ""}${attachedFile.quickStats.netPnL} • MaxDD -${attachedFile.quickStats.maxDrawdown}`
+                      : `${attachedFile.fileType.toUpperCase()} • ${attachedFile.sheetCount} sheet(s) • Click to inspect`}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAttachedFile(null)}
+                className="h-6 w-6 sm:h-7 sm:w-7 rounded-lg hover:bg-loss/15 text-muted hover:text-loss flex items-center justify-center transition-colors cursor-pointer shrink-0 ml-1.5"
+                title="Remove attached file"
+              >
+                <X className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              </button>
+            </div>
+          )}
+
           <div className="flex items-center gap-1.5 sm:gap-2">
             {/* Screenshot Upload / File Attachment Button */}
             <button
@@ -1732,6 +1926,28 @@ export function AIChatInterface({
               onChange={handleFileSelect}
             />
 
+            {/* Excel / CSV / Any Data File Attachment Button */}
+            <button
+              type="button"
+              onClick={() => dataFileInputRef.current?.click()}
+              disabled={isParsingFile || isGenerating}
+              title="Upload Excel (.xlsx, .xls), CSV, JSON, or TXT Backtest File"
+              className={`h-9 w-9 sm:h-10 sm:w-10 rounded-lg sm:rounded-xl border flex items-center justify-center transition-all cursor-pointer shrink-0 ${
+                attachedFile
+                  ? "bg-profit/15 border-profit text-profit shadow-xs"
+                  : "bg-surface border-border-solid text-muted hover:text-profit hover:border-profit/40"
+              }`}
+            >
+              <FileSpreadsheet className="h-4 w-4" />
+            </button>
+            <input
+              type="file"
+              ref={dataFileInputRef}
+              accept=".xlsx,.xls,.xlsm,.ods,.csv,.tsv,.json,.txt,.md,.log"
+              className="hidden"
+              onChange={handleDataFileSelect}
+            />
+
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -1740,9 +1956,11 @@ export function AIChatInterface({
               placeholder={
                 isGenerating
                   ? "AI Coach is generating..."
+                  : attachedFile
+                  ? `Ask anything about ${attachedFile.name}, or hit Send for full Quant Audit...`
                   : attachedImage
                   ? "Analyze this chart..."
-                  : "Ask Coach or paste chart..."
+                  : "Ask Coach, paste chart, or drop Excel/CSV..."
               }
               className="input-field flex-1 text-xs sm:text-sm py-2 sm:py-2.5 px-2.5 sm:px-3 rounded-lg sm:rounded-xl"
               disabled={isGenerating}
@@ -1762,7 +1980,7 @@ export function AIChatInterface({
               <button
                 type="button"
                 onClick={() => handleSend()}
-                disabled={!input.trim() && !attachedImage}
+                disabled={(!input.trim() && !attachedImage && !attachedFile) || isParsingFile}
                 className="btn-primary rounded-lg! sm:rounded-xl! px-3! py-2! sm:px-4! sm:py-2.5! cursor-pointer disabled:opacity-50 shrink-0 h-9 sm:h-10 flex items-center justify-center"
               >
                 <Send className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
@@ -1772,6 +1990,81 @@ export function AIChatInterface({
         </div>
       </div>
       </>
+      )}
+
+      {/* Pre-Computed Excel / File Quant Inspector Modal */}
+      {previewFileModal && (
+        <div
+          onClick={() => setPreviewFileModal(null)}
+          className="fixed inset-0 z-60 flex items-center justify-center p-3 sm:p-4 bg-background/85 backdrop-blur-md animate-in fade-in duration-150"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="card w-full max-w-2xl rounded-2xl border border-border shadow-2xl flex flex-col max-h-[85vh] overflow-hidden bg-card"
+          >
+            <div className="p-4 border-b border-border/40 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="h-9 w-9 rounded-xl bg-profit/15 text-profit flex items-center justify-center shrink-0">
+                  <FileSpreadsheet className="h-4.5 w-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-clean truncate">{previewFileModal.name}</h3>
+                  <p className="text-[11px] text-muted font-mono">
+                    {previewFileModal.rowCount.toLocaleString()} rows · {previewFileModal.sheetCount} sheet(s) ·{" "}
+                    {(previewFileModal.sizeBytes / 1024).toFixed(1)} KB
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewFileModal(null)}
+                className="h-8 w-8 rounded-xl bg-surface hover:bg-elevated text-muted hover:text-clean flex items-center justify-center cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {previewFileModal.quickStats && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className="p-2.5 rounded-xl bg-surface border border-border/40 text-center">
+                    <span className="text-[10px] text-dim block">Trades</span>
+                    <span className="text-sm font-bold font-mono text-clean">
+                      {previewFileModal.quickStats.totalTrades}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-surface border border-border/40 text-center">
+                    <span className="text-[10px] text-dim block">Win Rate</span>
+                    <span className="text-sm font-bold font-mono text-profit">
+                      {previewFileModal.quickStats.winRate}%
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-surface border border-border/40 text-center">
+                    <span className="text-[10px] text-dim block">Profit Factor</span>
+                    <span className="text-sm font-bold font-mono text-accent">
+                      {previewFileModal.quickStats.profitFactor}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-surface border border-border/40 text-center">
+                    <span className="text-[10px] text-dim block">Max Drawdown</span>
+                    <span className="text-sm font-bold font-mono text-loss">
+                      -{previewFileModal.quickStats.maxDrawdown}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-dim">
+                  Pre-Computed Quant Digest Sent to AI
+                </span>
+                <pre className="p-3 rounded-xl bg-surface border border-border/40 text-[11px] font-mono text-soft whitespace-pre-wrap overflow-x-auto leading-relaxed">
+                  {previewFileModal.digestText}
+                </pre>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Full-Screen Chart Screenshot Lightbox Modal */}

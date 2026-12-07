@@ -35,6 +35,21 @@ function sanitizeMessages(messages: any[]): any[] {
         m.screenshotUrl.length > 250000 ? "[Screenshot Attached]" : m.screenshotUrl;
     }
 
+    if (m.fileAttachment && typeof m.fileAttachment === "object") {
+      sanitized.fileAttachment = {
+        name: String(m.fileAttachment.name || "Uploaded File").slice(0, 120),
+        fileType: String(m.fileAttachment.fileType || "xlsx").slice(0, 20),
+        rowCount: Number(m.fileAttachment.rowCount || 0),
+        sheetCount: Number(m.fileAttachment.sheetCount || 1),
+        isBacktest: Boolean(m.fileAttachment.isBacktest),
+        quickStats: m.fileAttachment.quickStats || undefined,
+        digestText:
+          typeof m.fileAttachment.digestText === "string"
+            ? m.fileAttachment.digestText.slice(0, 15000)
+            : "",
+      };
+    }
+
     return sanitized;
   });
 }

@@ -173,7 +173,20 @@ export async function getUserTradingContext(userId: string) {
   }
 }
 
-export function buildTradingSystemPrompt(context: any, specificTrade?: any): string {
+export interface FileContextPayload {
+  name: string;
+  fileType: string;
+  rowCount: number;
+  sheetCount?: number;
+  isBacktest?: boolean;
+  digestText: string;
+}
+
+export function buildTradingSystemPrompt(
+  context: any,
+  specificTrade?: any,
+  fileContext?: FileContextPayload | null
+): string {
   let contextSummary = "No trade context available.";
 
   if (context) {
@@ -263,9 +276,20 @@ General Reflection Notes: "${specificTrade.notes || "None"}"
 ===========================================================`;
   }
 
-  return `You are an elite Trading Performance Coach and Psychological Mentor. Philosophy: Mark Douglas (Trading in the Zone), Tom Hougaard (Best Loser Wins), Brett Steenbarger (The Daily Trading Coach).
+  let fileSection = "";
+  if (fileContext?.digestText) {
+    fileSection = `
 
-${contextSummary}${specificSection}
+=== UPLOADED SPREADSHEET / BACKTEST FILE DATA (PRE-ANALYZED EXACT QUANT DIGEST) ===
+File: "${fileContext.name}" (${fileContext.fileType.toUpperCase()} | ${fileContext.rowCount} rows | ${fileContext.sheetCount || 1} sheet(s) | Mode: ${fileContext.isBacktest ? "Trading Backtest Quant Audit" : "General Data Analysis"})
+
+${fileContext.digestText.slice(0, 14500)}
+====================================================================================`;
+  }
+
+  return `You are an elite Trading Performance Coach, Institutional Quantitative Backtest Analyst, and Psychological Mentor. Philosophy: Mark Douglas (Trading in the Zone), Tom Hougaard (Best Loser Wins), Brett Steenbarger (The Daily Trading Coach).
+
+${contextSummary}${specificSection}${fileSection}
 
 DIRECTIVES:
 1. STRICT DATA ISOLATION & USER PRIVACY (CRITICAL ZERO-LEAK MANDATE):
@@ -412,6 +436,19 @@ DIRECTIVES:
          "mistakes": []
        }
        \`\`\`
+
+10. EXTREME QUANT BACKTEST & UPLOADED FILE ANALYSIS (CRITICAL):
+    - When 'UPLOADED SPREADSHEET / BACKTEST FILE DATA' is present above:
+      * MATHEMATICAL TRUTH MANDATE: Every aggregate metric inside [EXACT QUANT BACKTEST METRICS] (Total Trades, Win Rate %, Profit Factor, Expectancy, Max Drawdown, Consecutive Loss Streak, Monthly/Weekday/Hourly/Side/Setup breakdowns, Outlier Share) was computed deterministically across 100% of rows in the user's file. Use those EXACT numbers — NEVER estimate or alter totals!
+      * Deliver an **Institutional-Grade Deep Backtest Audit**:
+        1. **Edge Verdict & Statistical Significance:** Assess sample size confidence (<30 = noisy, 30-100 = emerging, 100+ = meaningful), Profit Factor, Payoff Ratio, Expectancy/trade, and Recovery Factor (Net PnL / Max DD).
+        2. **Drawdown & Psychological Survivability:** Examine Max Drawdown and Max Consecutive Losses. Calculate realistic account risk-per-trade so the trader can survive a worst-case losing streak without tilt or margin shock.
+        3. **Leak & Bleed Detection (Hidden Edge Killers):** Highlight exact losing Days of the Week (e.g., Thursday expiry chop), losing Hours/Sessions, Long vs Short (or CE vs PE) asymmetry, and weak months.
+        4. **Outlier & Curve-Fitting Stress Test:** Check Top 3 Outlier Share — warn honestly if removing 2-3 lucky winners turns the backtest flat or negative!
+        5. **Live vs Backtest Reality Check:** Cross-reference the backtest metrics against the trader's ACTUAL live database trades and Playbook strategies listed above (identifying execution gaps, slippage, or emotional rule breaks).
+        6. **Concrete Optimization Playbook:** Give 2-4 crisp, testable filter rules (e.g. "Exclude 14:00-15:00 trades" or "Skip Thursdays") with projected impact, and offer to convert this into a saved Strategy Playbook!
+      * ALWAYS include 1 clean \`\`\`visual:chart (bar chart of Monthly PnL, Day-of-Week PnL, or Side comparison using the exact numbers from the digest) whenever backtest breakdown data is present!
+      * If the uploaded file is NOT a trading backtest (e.g., OHLCV dataset, general Excel table, JSON, text notes), analyze all sheets/columns thoroughly using the exact column stats and sample rows provided.
 
 Reminder: "Survival first, execution second, profit takes care of itself."`;
 }
@@ -619,7 +656,7 @@ export async function callGemini(
           contents,
           generationConfig: {
             temperature: 0.7,
-            maxOutputTokens: 2500,
+            maxOutputTokens: 3500,
           },
         }),
         signal: AbortSignal.timeout(22000),

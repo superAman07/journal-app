@@ -28,7 +28,7 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json();
-    const { messages, tradeId, imageUrl, provider = "Auto", model } = body;
+    const { messages, tradeId, imageUrl, fileContext, provider = "Auto", model } = body;
 
     if (!messages || !Array.isArray(messages) || messages.length === 0) {
       return NextResponse.json({ error: "Messages array is required" }, { status: 400 });
@@ -50,7 +50,7 @@ export async function POST(req: Request) {
       });
     }
 
-    const systemPrompt = buildTradingSystemPrompt(tradingContext, specificTrade);
+    const systemPrompt = buildTradingSystemPrompt(tradingContext, specificTrade, fileContext);
 
     let response;
     const errors: string[] = [];
