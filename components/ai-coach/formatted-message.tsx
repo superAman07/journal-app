@@ -185,7 +185,7 @@ export function FormattedMessage({
   }
 
   return (
-    <div className="space-y-3 leading-relaxed text-left text-xs sm:text-[13.5px]">
+    <div className="space-y-3 leading-relaxed text-left text-xs sm:text-[13.5px] min-w-0 break-words">
       {sections.length > 0 ? sections : renderTextParagraphs(content, 0)}
       {isTyping && (
         <span className="inline-block w-1.5 h-3.5 ml-1 bg-ai animate-pulse align-middle rounded-xs" />
@@ -223,7 +223,7 @@ function renderTextParagraphs(text: string, baseKey: number): React.ReactNode {
                     className="flex items-start gap-2.5 text-soft"
                   >
                     <span className="h-1.5 w-1.5 rounded-full bg-accent/80 mt-2 shrink-0" />
-                    <div className="flex-1 leading-relaxed">
+                    <div className="flex-1 min-w-0 leading-relaxed break-words">
                       {parseInlineTokens(cleanLine)}
                     </div>
                   </div>

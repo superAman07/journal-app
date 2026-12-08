@@ -8,6 +8,7 @@ import { DeleteTradeButton } from "@/components/trades/delete-trade-button";
 import { TradeDetailModal } from "@/components/trades/trade-detail-modal";
 import { EditTradeModal } from "@/components/trades/edit-trade-modal";
 import { BrokerSyncModal } from "@/components/broker/broker-sync-modal";
+import { ExportJournalModal } from "@/components/trades/export-journal-modal";
 import { TradeFilters, TradeFilterState } from "@/components/trades/trade-filters";
 import { useExchangeRate } from "@/lib/hooks/use-exchange-rate";
 import {
@@ -25,6 +26,7 @@ export function TradesView({ initialTrades }: { initialTrades: any[] }) {
   const [collapsedMonths, setCollapsedMonths] = useState<Record<string, boolean>>({});
   const [viewMode, setViewMode] = useState<"calendar" | "list">("calendar");
   const [showBrokerSync, setShowBrokerSync] = useState(false);
+  const [showExportModal, setShowExportModal] = useState(false);
   const { rate, loading: rateLoading } = useExchangeRate();
 
   const [filters, setFilters] = useState<TradeFilterState>({
@@ -200,12 +202,12 @@ export function TradesView({ initialTrades }: { initialTrades: any[] }) {
         <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
           {initialTrades.length > 0 && (
             <button
-              onClick={exportPnLStatement}
+              onClick={() => setShowExportModal(true)}
               className="btn-secondary text-xs cursor-pointer flex items-center gap-1.5"
-              title="Download P&L Statement (CSV)"
+              title="Export complete trade journal (Excel, CSV, PDF, JSON)"
             >
               <Download className="h-3.5 w-3.5 text-accent" />
-              <span className="hidden sm:inline">Export P&L</span>
+              <span className="hidden sm:inline">Export Journal</span>
             </button>
           )}
 
@@ -545,6 +547,14 @@ export function TradesView({ initialTrades }: { initialTrades: any[] }) {
       <BrokerSyncModal
         isOpen={showBrokerSync}
         onClose={() => setShowBrokerSync(false)}
+      />
+
+      <ExportJournalModal
+        isOpen={showExportModal}
+        onClose={() => setShowExportModal(false)}
+        allTrades={initialTrades}
+        filteredTrades={filteredTrades}
+        rate={rate}
       />
     </div>
   );

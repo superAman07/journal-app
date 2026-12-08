@@ -19,7 +19,12 @@ import {
   RefreshCw,
   ExternalLink,
   Plus,
+  Download,
+  FileSpreadsheet,
 } from "lucide-react";
+import { getUserTrades, clearAllUserTrades } from "@/lib/actions/trade-actions";
+import { ExportJournalModal } from "@/components/trades/export-journal-modal";
+import { useExchangeRate } from "@/lib/hooks/use-exchange-rate";
 import type {
   BrokerConnectionSummary,
   SupportedBroker,
@@ -59,6 +64,27 @@ export default function SettingsPage() {
   const [confirmRemove, setConfirmRemove] = useState<SupportedBroker | null>(null);
   const [busyBroker, setBusyBroker] = useState<SupportedBroker | null>(null);
 
+  // Journal Backup & History Reset State
+  const { rate } = useExchangeRate();
+  const [journalTrades, setJournalTrades] = useState<any[] | null>(null);
+  const [loadingJournalTrades, setLoadingJournalTrades] = useState(false);
+  const [showExportModal, setShowExportModal] = useState(false);
+  const [confirmClearStep, setConfirmClearStep] = useState(false);
+  const [clearingHistory, setClearingHistory] = useState(false);
+  const [historyNotice, setHistoryNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  const loadJournalTrades = useCallback(async () => {
+    setLoadingJournalTrades(true);
+    try {
+      const list = await getUserTrades();
+      setJournalTrades(list || []);
+    } catch {
+      setJournalTrades([]);
+    } finally {
+      setLoadingJournalTrades(false);
+    }
+  }, []);
+
   const loadBrokers = useCallback(async () => {
     setIsLoadingConns(true);
     try {
@@ -81,7 +107,39 @@ export default function SettingsPage() {
     if (prefName) setTraderName(prefName);
 
     loadBrokers();
-  }, [loadBrokers]);
+    loadJournalTrades();
+  }, [loadBrokers, loadJournalTrades]);
+
+  const handleOpenExport = async () => {
+    if (journalTrades === null) {
+      await loadJournalTrades();
+    }
+    setShowExportModal(true);
+  };
+
+  const handleConfirmClearHistory = async () => {
+    setClearingHistory(true);
+    setHistoryNotice(null);
+    try {
+      const res = await clearAllUserTrades();
+      if (!res?.success) {
+        throw new Error("Failed to clear trade history.");
+      }
+      setJournalTrades([]);
+      setConfirmClearStep(false);
+      setHistoryNotice({
+        type: "success",
+        text: "All trade journal history has been permanently cleared.",
+      });
+    } catch (err: any) {
+      setHistoryNotice({
+        type: "error",
+        text: err?.message || "Could not clear trade history.",
+      });
+    } finally {
+      setClearingHistory(false);
+    }
+  };
 
   const handleSave = () => {
     localStorage.setItem("pref_currency", currency);
@@ -688,6 +746,115 @@ export default function SettingsPage() {
         )}
       </div>
 
+      {/* Journal Backup & History Management */}
+      <div className="card-top-accent card-top-accent-purple p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-clean flex items-center gap-2">
+              <FileSpreadsheet className="h-4 w-4 text-accent" /> Journal Backup &amp; History Management
+            </h2>
+            <p className="text-xs text-muted mt-0.5">
+              Download your complete trading journal (all execution metrics, mindset notes, mistakes, rules &amp; charts) in Excel, CSV, PDF, or JSON before resetting or archiving history.
+            </p>
+          </div>
+          <span className="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-surface border border-border-solid text-soft self-start sm:self-auto shrink-0">
+            {loadingJournalTrades
+              ? "Counting trades..."
+              : `${journalTrades?.length ?? 0} trades stored`}
+          </span>
+        </div>
+
+        {historyNotice && (
+          <div
+            className={`text-xs px-3 py-2 rounded-xl border flex items-center gap-2 ${
+              historyNotice.type === "success"
+                ? "bg-profit/10 border-profit/30 text-profit"
+                : "bg-loss/10 border-loss/30 text-loss"
+            }`}
+          >
+            {historyNotice.type === "success" ? (
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+            ) : (
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            )}
+            <span>{historyNotice.text}</span>
+          </div>
+        )}
+
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
+          <button
+            type="button"
+            onClick={handleOpenExport}
+            disabled={loadingJournalTrades || (journalTrades !== null && journalTrades.length === 0)}
+            className="btn-primary text-xs cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>Export Full Journal (Excel / CSV / PDF / JSON)</span>
+          </button>
+
+          {!confirmClearStep && (
+            <button
+              type="button"
+              onClick={() => {
+                setHistoryNotice(null);
+                setConfirmClearStep(true);
+              }}
+              disabled={loadingJournalTrades || (journalTrades !== null && journalTrades.length === 0)}
+              className="btn-secondary text-xs cursor-pointer flex items-center justify-center gap-1.5 text-loss border-loss/30 hover:bg-loss/10 disabled:opacity-40"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Clear All Trade History</span>
+            </button>
+          )}
+        </div>
+
+        {confirmClearStep && (
+          <div className="p-3.5 rounded-xl bg-loss/10 border border-loss/35 space-y-2.5 animate-in fade-in">
+            <div className="flex items-start gap-2 text-xs text-loss">
+              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <div className="font-bold">Permanent Action: Clear Entire Trade History?</div>
+                <p className="text-[11px] text-soft leading-relaxed">
+                  This deletes all {journalTrades?.length ?? 0} trade records, screenshots, emotions, mistakes, and compliance logs from the database. Strategies and AI Second Brain memories stay intact.{" "}
+                  <strong className="text-clean">We strongly recommend clicking Export Full Journal above first.</strong>
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={handleOpenExport}
+                className="btn-secondary text-[11px] cursor-pointer flex items-center gap-1.5"
+              >
+                <Download className="h-3 w-3 text-accent" />
+                <span>Export Backup First</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmClearStep(false)}
+                disabled={clearingHistory}
+                className="btn-secondary text-[11px] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmClearHistory}
+                disabled={clearingHistory}
+                className="px-3 py-1.5 rounded-lg bg-loss text-white text-[11px] font-bold hover:bg-loss/90 transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-60"
+              >
+                {clearingHistory ? (
+                  <RefreshCw className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3 w-3" />
+                )}
+                <span>{clearingHistory ? "Deleting..." : "Yes, Delete All Trades"}</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Integration Status */}
       <div className="card-top-accent card-top-accent-purple p-5 space-y-4">
         <h2 className="text-sm font-semibold text-clean flex items-center gap-2">
@@ -699,6 +866,13 @@ export default function SettingsPage() {
           <StatusRow icon={<Cloud className="h-4 w-4 text-muted" />} label="Chart Screenshot Storage" status="Base64 / Database Ready" type="profit" />
         </div>
       </div>
+
+      <ExportJournalModal
+        isOpen={showExportModal}
+        onClose={() => setShowExportModal(false)}
+        allTrades={journalTrades || []}
+        rate={rate}
+      />
     </div>
   );
 }

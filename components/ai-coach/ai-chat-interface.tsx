@@ -1267,15 +1267,15 @@ export function AIChatInterface({
   ];
 
   return (
-    <div className="flex flex-col h-[calc(100dvh-10.2rem)] sm:h-[calc(100vh-5.2rem)] space-y-1.5 sm:space-y-2 min-h-0">
+    <div className="flex flex-col h-[calc(100dvh-10.2rem)] sm:h-[calc(100vh-5.2rem)] space-y-1.5 sm:space-y-2 min-h-0 w-full max-w-full overflow-x-hidden">
       {/* Unified Sleek Top Bar (Mobile-optimized two-tier on small screens, single-tier on desktop) */}
-      <div className="card p-1.5 sm:p-2.5 rounded-xl sm:rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-1.5 sm:gap-2.5 shrink-0 border border-border/40 shadow-xs">
+      <div className="card p-1.5 sm:p-2.5 rounded-xl sm:rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-1.5 sm:gap-2.5 shrink-0 border border-border/40 shadow-xs w-full max-w-full overflow-hidden">
         {/* Tier 1 on Mobile: View Switcher Tabs + Mobile Quick Actions */}
-        <div className="flex items-center justify-between gap-2 w-full md:w-auto">
-          <div className="flex items-center gap-1 p-0.5 bg-surface border border-border-solid rounded-lg sm:rounded-xl shrink-0">
+        <div className="flex items-center justify-between gap-1.5 sm:gap-2 w-full md:w-auto min-w-0 flex-wrap">
+          <div className="flex items-center gap-0.5 sm:gap-1 p-0.5 bg-surface border border-border-solid rounded-lg sm:rounded-xl shrink-0">
             <button
               onClick={() => setActiveTab("chat")}
-              className={`flex items-center gap-1 sm:gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-md sm:rounded-lg text-[11px] sm:text-xs font-bold transition-all cursor-pointer ${
+              className={`flex items-center gap-1 sm:gap-1.5 px-2 py-1 sm:px-3 sm:py-1.5 rounded-md sm:rounded-lg text-[11px] sm:text-xs font-bold transition-all cursor-pointer ${
                 activeTab === "chat"
                   ? "bg-accent text-white shadow-xs"
                   : "text-muted hover:text-clean"
@@ -1286,7 +1286,7 @@ export function AIChatInterface({
             </button>
             <button
               onClick={() => setActiveTab("report")}
-              className={`flex items-center gap-1 sm:gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-md sm:rounded-lg text-[11px] sm:text-xs font-bold transition-all cursor-pointer ${
+              className={`flex items-center gap-1 sm:gap-1.5 px-2 py-1 sm:px-3 sm:py-1.5 rounded-md sm:rounded-lg text-[11px] sm:text-xs font-bold transition-all cursor-pointer ${
                 activeTab === "report"
                   ? "bg-accent text-white shadow-xs"
                   : "text-muted hover:text-clean"
@@ -1299,7 +1299,7 @@ export function AIChatInterface({
 
           {/* Mobile-Only Actions Row (Save, Saved, New) */}
           {activeTab === "chat" && (
-            <div className="flex items-center gap-1 sm:hidden shrink-0">
+            <div className="flex items-center gap-1 sm:hidden min-w-0 flex-wrap justify-end">
               <button
                 onClick={handleNewChat}
                 title="Start a fresh chat"
@@ -1318,7 +1318,7 @@ export function AIChatInterface({
                     ? `Update (${messages.length} msgs)`
                     : "Save to DB"
                 }
-                className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border transition-all ${
+                className={`flex items-center gap-1 px-1.5 py-1 rounded-lg text-[10px] font-semibold border transition-all shrink-0 ${
                   isSaveDisabled
                     ? "bg-surface/50 border-border/40 text-muted/60 opacity-50 cursor-not-allowed"
                     : saveSuccessNotice.show
@@ -1343,9 +1343,9 @@ export function AIChatInterface({
                     : saveSuccessNotice.show
                     ? "Saved!"
                     : currentChatId && !hasUnsavedChanges
-                    ? `Saved (${messages.length})`
+                    ? `${messages.length}`
                     : currentChatId
-                    ? `Update (${messages.length})`
+                    ? `Upd (${messages.length})`
                     : "Save"}
                 </span>
               </button>
@@ -1356,7 +1356,7 @@ export function AIChatInterface({
                   setShowBrainModal(true);
                 }}
                 title="AI Second Brain: Persistent cross-chat memories & backtests"
-                className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-surface border border-border-solid text-ai hover:border-ai/40 cursor-pointer shrink-0"
+                className="flex items-center gap-1 px-1.5 py-1 rounded-lg text-[10px] font-semibold bg-surface border border-border-solid text-ai hover:border-ai/40 cursor-pointer shrink-0"
               >
                 <Brain className="h-3 w-3 text-ai" />
                 {brainMemories.length > 0 && (
@@ -1369,7 +1369,7 @@ export function AIChatInterface({
               <button
                 onClick={() => setShowSavedModal(true)}
                 title="View saved coaching sessions"
-                className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-surface border border-border-solid text-soft hover:text-clean cursor-pointer shrink-0"
+                className="flex items-center gap-1 px-1.5 py-1 rounded-lg text-[10px] font-semibold bg-surface border border-border-solid text-soft hover:text-clean cursor-pointer shrink-0"
               >
                 <History className="h-3 w-3 text-muted" />
                 {savedSessions.length > 0 && (
@@ -1384,9 +1384,9 @@ export function AIChatInterface({
 
         {/* Tier 2 on Mobile (Model Selector & Trade Focus) | Desktop Controls Right */}
         {activeTab === "chat" && (
-          <div className="flex items-center gap-1.5 sm:gap-2 justify-between sm:justify-end w-full md:w-auto">
+          <div className="flex items-center gap-1.5 sm:gap-2 justify-between sm:justify-end w-full md:w-auto min-w-0">
             {/* AI Model Dropdown */}
-            <div className="flex-1 sm:flex-initial flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-lg sm:rounded-xl bg-surface border border-border-solid text-[11px] sm:text-xs shrink-0 hover:border-border-hover transition-colors min-w-0">
+            <div className="flex-1 sm:flex-initial flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-lg sm:rounded-xl bg-surface border border-border-solid text-[11px] sm:text-xs hover:border-border-hover transition-colors min-w-0">
               <Sparkles className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-accent shrink-0" />
               <select
                 value={provider}
@@ -1397,7 +1397,7 @@ export function AIChatInterface({
                   else if (p === "Google Gemini") setModel("gemini-flash-lite-latest");
                   else if (p === "NVIDIA NIM") setModel("nvidia/nemotron-3.5-lightning-30b-a3b");
                 }}
-                className="bg-transparent text-clean font-semibold text-[11px] sm:text-xs outline-none cursor-pointer w-full truncate pr-1"
+                className="bg-transparent text-clean font-semibold text-[11px] sm:text-xs outline-none cursor-pointer w-full min-w-0 truncate pr-1"
                 title="Select AI Reasoning Engine"
               >
                 <option value="Auto" className="bg-surface text-clean">⚡ Auto (Best)</option>
@@ -1408,12 +1408,12 @@ export function AIChatInterface({
 
             {/* Trade Focus Selector */}
             {initialTrades.length > 0 && (
-              <div className="flex-1 sm:flex-initial flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-lg sm:rounded-xl bg-surface border border-border-solid text-[11px] sm:text-xs shrink-0 hover:border-border-hover transition-colors min-w-0">
+              <div className="flex-1 sm:flex-initial flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-lg sm:rounded-xl bg-surface border border-border-solid text-[11px] sm:text-xs hover:border-border-hover transition-colors min-w-0">
                 <span className="text-dim text-[10px] sm:text-[11px] font-mono shrink-0">Focus:</span>
                 <select
                   value={selectedTradeId}
                   onChange={(e) => setSelectedTradeId(e.target.value)}
-                  className="bg-transparent text-clean font-semibold text-[11px] sm:text-xs outline-none cursor-pointer w-full truncate font-mono"
+                  className="bg-transparent text-clean font-semibold text-[11px] sm:text-xs outline-none cursor-pointer w-full min-w-0 truncate font-mono"
                   title="Focus AI context on a specific trade"
                 >
                   <option value="" className="bg-surface text-clean">All Trades</option>
@@ -1576,7 +1576,7 @@ export function AIChatInterface({
       ) : (
         <>
           {/* Quick Prompts Bar */}
-          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-0.5 shrink-0 scrollbar-none -mx-1 px-1">
+          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-0.5 shrink-0 scrollbar-none w-full max-w-full min-w-0">
             <button
               type="button"
               onClick={() => dataFileInputRef.current?.click()}
@@ -1738,11 +1738,11 @@ export function AIChatInterface({
             </div>
           )}
 
-          <div className="card flex-1 flex flex-col min-h-0 overflow-hidden rounded-xl sm:rounded-2xl border border-border/40 shadow-sm relative">
+          <div className="card flex-1 flex flex-col min-h-0 min-w-0 w-full max-w-full overflow-hidden rounded-xl sm:rounded-2xl border border-border/40 shadow-sm relative">
             <div
               ref={messagesContainerRef}
               onScroll={handleScroll}
-              className="flex-1 overflow-y-auto p-2 sm:p-5 space-y-2.5 sm:space-y-4"
+              className="flex-1 overflow-y-auto overflow-x-hidden p-2 sm:p-5 space-y-2.5 sm:space-y-4 w-full min-w-0"
             >
               {messages.length >= 25 && (
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 p-2 sm:p-2.5 rounded-lg sm:rounded-xl bg-card-accent/60 border border-border/40 text-[11px] sm:text-xs text-muted">
@@ -1773,7 +1773,7 @@ export function AIChatInterface({
               {messages.map((msg, idx) => {
             const isUser = msg.role === "user";
             return (
-              <div key={idx} className={`flex items-start gap-2 sm:gap-3 ${isUser ? "flex-row-reverse" : ""}`}>
+              <div key={idx} className={`flex items-start gap-1.5 sm:gap-3 w-full min-w-0 ${isUser ? "flex-row-reverse" : ""}`}>
                 <div
                   className={`h-7 w-7 sm:h-8 sm:w-8 rounded-lg sm:rounded-xl flex items-center justify-center text-[10px] sm:text-xs font-bold shrink-0 ${
                     isUser ? "bg-accent text-white" : "bg-ai-muted text-ai border border-ai/30"
@@ -1782,7 +1782,7 @@ export function AIChatInterface({
                   {isUser ? "You" : <Bot className="h-3.5 w-3.5 sm:h-4 sm:w-4" />}
                 </div>
 
-                <div className={`space-y-1.5 sm:space-y-2 max-w-[90%] sm:max-w-2xl ${isUser ? "items-end text-right" : ""}`}>
+                <div className={`min-w-0 space-y-1.5 sm:space-y-2 max-w-[calc(100%-2.25rem)] sm:max-w-2xl break-words ${isUser ? "items-end text-right" : "flex-1"}`}>
                   {msg.reasoning && (
                     <div className="rounded-xl bg-elevated/70 border border-ai/20 p-2.5 text-left text-xs space-y-1">
                       <button
@@ -1853,9 +1853,9 @@ export function AIChatInterface({
                       </div>
                     </div>
                   ) : (
-                    <div className="relative group">
+                    <div className="relative group min-w-0 max-w-full">
                       <div
-                        className={`p-2.5 sm:p-4 rounded-xl sm:rounded-2xl text-[12px] sm:text-[13px] leading-relaxed text-left ${
+                        className={`p-2.5 sm:p-4 rounded-xl sm:rounded-2xl text-[12px] sm:text-[13px] leading-relaxed text-left break-words overflow-hidden ${
                           isUser
                             ? "bg-accent/15 text-clean border border-accent/30 font-medium whitespace-pre-wrap"
                             : "bg-card-accent text-soft border border-border/40 shadow-sm"
@@ -2042,7 +2042,7 @@ export function AIChatInterface({
 
           {/* Floating Jump to Latest Button (Positioned on the right above the input box) */}
           {isUserScrolledUp && (
-            <div className="absolute -top-10 sm:-top-11 right-3 sm:right-6 z-30 pointer-events-auto">
+            <div className="absolute -top-9 sm:-top-11 right-2 sm:right-6 z-30 pointer-events-auto">
               <button
                 type="button"
                 onClick={() => {
@@ -2050,7 +2050,7 @@ export function AIChatInterface({
                   setIsUserScrolledUp(false);
                   messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
                 }}
-                className="flex items-center gap-1.5 px-3 py-1 sm:px-3.5 sm:py-1.5 rounded-full bg-surface/95 backdrop-blur-md border border-border/80 shadow-lg text-[11px] sm:text-xs font-semibold text-soft hover:text-clean hover:border-accent hover:shadow-accent/20 transition-all cursor-pointer animate-in fade-in slide-in-from-bottom-2"
+                className="flex items-center gap-1 sm:gap-1.5 px-2.5 py-1 sm:px-3.5 sm:py-1.5 rounded-full bg-surface/95 backdrop-blur-md border border-border/80 shadow-lg text-[10px] sm:text-xs font-semibold text-soft hover:text-clean hover:border-accent hover:shadow-accent/20 transition-all cursor-pointer animate-in fade-in slide-in-from-bottom-2"
               >
                 <ArrowDown className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-accent animate-bounce" />
                 <span>{isGenerating ? "Generating..." : "Jump to latest"}</span>
@@ -2155,7 +2155,7 @@ export function AIChatInterface({
             </div>
           )}
 
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-1 sm:gap-2 min-w-0 w-full">
             {/* Screenshot Upload / File Attachment Button */}
             <button
               type="button"
@@ -2213,7 +2213,7 @@ export function AIChatInterface({
                   ? "Analyze this chart..."
                   : "Ask Coach, paste chart, or drop Excel/CSV..."
               }
-              className="input-field flex-1 text-xs sm:text-sm py-2 sm:py-2.5 px-2.5 sm:px-3 rounded-lg sm:rounded-xl"
+              className="input-field flex-1 min-w-0 text-xs sm:text-sm py-2 sm:py-2.5 px-2.5 sm:px-3 rounded-lg sm:rounded-xl"
               disabled={isGenerating}
             />
 
