@@ -32,6 +32,11 @@ import { FormattedMessage } from "./formatted-message";
 import { ReportCard } from "./report-card";
 import { saveChatToDB, saveChatChunkToDB, deleteSavedChatFromDB } from "@/lib/actions/ai-chat-actions";
 import {
+  AI_STORAGE_KEYS,
+  clearCoachDraftStorage,
+  clearAllCoachStorage,
+} from "@/lib/utils/ai-storage";
+import {
   analyzeUploadedFile,
   AnalyzedFileAttachment,
 } from "@/lib/utils/backtest-analyzer";
@@ -67,6 +72,7 @@ interface AIChatInterfaceProps {
   initialTrades?: TradeOption[];
   rulesCount?: number;
   initialSavedChats?: SavedChatSession[];
+  currentUserId?: string;
 }
 
 interface Message {
@@ -143,6 +149,7 @@ export function AIChatInterface({
   initialTrades = [],
   rulesCount = 0,
   initialSavedChats = [],
+  currentUserId = "",
 }: AIChatInterfaceProps) {
   const [activeTab, setActiveTab] = useState<"chat" | "report">("chat");
   const searchParams = useSearchParams();
@@ -170,6 +177,8 @@ export function AIChatInterface({
   const [currentChatId, setCurrentChatId] = useState<string>("");
   const [currentChatTitle, setCurrentChatTitle] = useState<string>("");
   const [lastSavedMessageCount, setLastSavedMessageCount] = useState<number>(0);
+  const [localUpdatedAt, setLocalUpdatedAt] = useState<string>("");
+  const [isSyncingChats, setIsSyncingChats] = useState(false);
   const [showPsychologyDetails, setShowPsychologyDetails] = useState(true);
 
   // Message Editing & Copying State
@@ -263,37 +272,37 @@ export function AIChatInterface({
       }));
   }, [messages]);
 
-  // Sync saved chats from DB prop, with localStorage fallback for offline cache
-  useEffect(() => {
-    if (initialSavedChats && initialSavedChats.length > 0) {
-      setSavedSessions(initialSavedChats);
-    } else {
-      try {
-        const cached =
-          localStorage.getItem("trading_journal_saved_chats_meta") ||
-          localStorage.getItem("trading_journal_saved_chats");
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          if (Array.isArray(parsed)) setSavedSessions(parsed);
-        }
-      } catch (e) {
-        console.error("Error loading cached chats:", e);
-      }
-    }
-  }, [initialSavedChats]);
-
-  // Restore persistent local draft chat from localStorage (survives reload, network drops, & accidental tab close; never auto-saved to DB until user clicks Save)
+  // Restore persistent local draft chat from localStorage while keeping DB authoritative for saved sessions
   const hasHydratedDraftRef = useRef(false);
+  const messagesRef = useRef<Message[]>(messages);
+  const currentChatIdRef = useRef<string>(currentChatId);
+  const lastSavedCountRef = useRef<number>(lastSavedMessageCount);
+  const localUpdatedAtRef = useRef<string>(localUpdatedAt);
+  const isGeneratingRef = useRef<boolean>(isGenerating);
+  const isSavingRef = useRef<boolean>(isSaving);
+  const isLocalRewindRef = useRef<boolean>(false);
+  const lastSyncAtRef = useRef<number>(0);
+
+  messagesRef.current = messages;
+  currentChatIdRef.current = currentChatId;
+  lastSavedCountRef.current = lastSavedMessageCount;
+  localUpdatedAtRef.current = localUpdatedAt;
+  isGeneratingRef.current = isGenerating;
+  isSavingRef.current = isSaving;
 
   const saveDraftToLocalStorage = (
     msgs: Message[],
     chatId: string,
     title: string,
-    savedCount?: number
+    savedCount?: number,
+    updatedAt?: string
   ) => {
     const cleanMsgs = msgs.map((m) => ({ ...m, isTyping: false }));
     try {
-      localStorage.setItem("trading_journal_draft_chat", JSON.stringify(cleanMsgs));
+      if (currentUserId) {
+        localStorage.setItem(AI_STORAGE_KEYS.DRAFT_USER_ID, currentUserId);
+      }
+      localStorage.setItem(AI_STORAGE_KEYS.DRAFT_CHAT, JSON.stringify(cleanMsgs));
     } catch {
       // Quota fallback: retain all text & file summaries + latest 6 screenshots so conversation is never lost
       try {
@@ -311,12 +320,12 @@ export function AIChatInterface({
             return m;
           })
           .reverse();
-        localStorage.setItem("trading_journal_draft_chat", JSON.stringify(trimmed));
+        localStorage.setItem(AI_STORAGE_KEYS.DRAFT_CHAT, JSON.stringify(trimmed));
       } catch {
         // Last resort: text-only messages
         try {
           const textOnly = cleanMsgs.map(({ imageUrl: _i, screenshotUrl: _s, ...rest }) => rest);
-          localStorage.setItem("trading_journal_draft_chat", JSON.stringify(textOnly));
+          localStorage.setItem(AI_STORAGE_KEYS.DRAFT_CHAT, JSON.stringify(textOnly));
         } catch {
           // ignore if storage completely blocked
         }
@@ -324,14 +333,20 @@ export function AIChatInterface({
     }
 
     try {
-      if (chatId) localStorage.setItem("trading_journal_draft_chat_id", chatId);
-      else localStorage.removeItem("trading_journal_draft_chat_id");
+      if (chatId) localStorage.setItem(AI_STORAGE_KEYS.DRAFT_CHAT_ID, chatId);
+      else localStorage.removeItem(AI_STORAGE_KEYS.DRAFT_CHAT_ID);
 
-      if (title) localStorage.setItem("trading_journal_draft_chat_title", title);
-      else localStorage.removeItem("trading_journal_draft_chat_title");
+      if (title) localStorage.setItem(AI_STORAGE_KEYS.DRAFT_CHAT_TITLE, title);
+      else localStorage.removeItem(AI_STORAGE_KEYS.DRAFT_CHAT_TITLE);
 
       if (typeof savedCount === "number") {
-        localStorage.setItem("trading_journal_draft_chat_saved_count", String(savedCount));
+        localStorage.setItem(AI_STORAGE_KEYS.DRAFT_CHAT_SAVED_COUNT, String(savedCount));
+      }
+
+      if (updatedAt) {
+        localStorage.setItem(AI_STORAGE_KEYS.DRAFT_CHAT_UPDATED_AT, updatedAt);
+      } else if (!chatId) {
+        localStorage.removeItem(AI_STORAGE_KEYS.DRAFT_CHAT_UPDATED_AT);
       }
     } catch {
       // ignore
@@ -339,61 +354,238 @@ export function AIChatInterface({
   };
 
   const clearLocalDraftStorage = () => {
+    isLocalRewindRef.current = false;
+    clearCoachDraftStorage();
+  };
+
+  const reconcileActiveChatWithDB = (
+    sessions: SavedChatSession[],
+    options?: {
+      chatId?: string;
+      currentMsgs?: Message[];
+      baseSavedCount?: number;
+      baseUpdatedAt?: string;
+      showToast?: boolean;
+    }
+  ): boolean => {
+    const activeId = options?.chatId ?? currentChatIdRef.current;
+    if (!activeId || !Array.isArray(sessions) || sessions.length === 0) return false;
+
+    const curMsgs = options?.currentMsgs ?? messagesRef.current;
+    const baseSavedCount = options?.baseSavedCount ?? lastSavedCountRef.current;
+    const baseUpdatedAt = options?.baseUpdatedAt ?? localUpdatedAtRef.current;
+    const showToast = options?.showToast ?? true;
+
+    const dbMatch = sessions.find((s) => s.id === activeId);
+    if (!dbMatch || !Array.isArray(dbMatch.messages) || dbMatch.messages.length === 0) {
+      return false;
+    }
+
+    let rewindFlag = isLocalRewindRef.current;
     try {
-      localStorage.removeItem("trading_journal_draft_chat");
-      localStorage.removeItem("trading_journal_draft_chat_id");
-      localStorage.removeItem("trading_journal_draft_chat_title");
-      localStorage.removeItem("trading_journal_draft_chat_saved_count");
-      localStorage.removeItem("trading_journal_draft_input");
-      sessionStorage.removeItem("trading_journal_temp_chat");
-      sessionStorage.removeItem("trading_journal_temp_chat_id");
-      sessionStorage.removeItem("trading_journal_temp_chat_title");
-      sessionStorage.removeItem("trading_journal_temp_chat_saved_count");
+      if (localStorage.getItem(AI_STORAGE_KEYS.DRAFT_CHAT_REWIND) === "1") {
+        rewindFlag = true;
+      }
+    } catch {}
+    if (rewindFlag) return false;
+
+    const dbMsgs = dbMatch.messages.map((m) => ({ ...m, isTyping: false }));
+    const dbCount = dbMsgs.length;
+    const dbTime = Date.parse(dbMatch.updatedAt || "") || 0;
+    const localTime = Date.parse(baseUpdatedAt || "") || 0;
+
+    // Identify any genuinely unsaved messages typed locally after this device's last known DB snapshot
+    let unsavedTail: Message[] = [];
+    if (baseSavedCount > 0 && curMsgs.length > baseSavedCount) {
+      unsavedTail = curMsgs.slice(baseSavedCount);
+    } else if (
+      baseSavedCount === 0 &&
+      curMsgs.length > dbCount &&
+      dbCount > 0 &&
+      curMsgs[dbCount - 1]?.content === dbMsgs[dbCount - 1]?.content
+    ) {
+      unsavedTail = curMsgs.slice(dbCount);
+    }
+
+    const dbHasNewerMessages = dbCount > curMsgs.length && unsavedTail.length === 0;
+    const dbHasNewerTimestamp =
+      dbTime > 0 && (localTime === 0 ? dbCount !== curMsgs.length : dbTime > localTime + 1500);
+    const dbUpdatedWithLocalDraft = unsavedTail.length > 0 && dbCount > baseSavedCount && baseSavedCount > 0;
+
+    if (!dbHasNewerMessages && !dbHasNewerTimestamp && !dbUpdatedWithLocalDraft) {
+      return false;
+    }
+
+    // If legacy device has more messages without matching prefix and no timestamp/savedCount metadata, keep local safe
+    if (baseSavedCount === 0 && localTime === 0 && curMsgs.length > dbCount && unsavedTail.length === 0) {
+      return false;
+    }
+
+    const nextMessages = unsavedTail.length > 0 ? [...dbMsgs, ...unsavedTail] : dbMsgs;
+    const nextUpdatedAt = dbMatch.updatedAt || new Date().toISOString();
+
+    messagesRef.current = nextMessages;
+    lastSavedCountRef.current = dbCount;
+    localUpdatedAtRef.current = nextUpdatedAt;
+
+    setMessages(nextMessages);
+    setCurrentChatTitle(dbMatch.title);
+    setLastSavedMessageCount(dbCount);
+    setLocalUpdatedAt(nextUpdatedAt);
+    saveDraftToLocalStorage(nextMessages, dbMatch.id, dbMatch.title, dbCount, nextUpdatedAt);
+
+    if (showToast && dbCount !== curMsgs.length) {
+      setSaveSuccessNotice({
+        show: true,
+        text:
+          unsavedTail.length > 0
+            ? `Synced ${dbCount} saved msgs from cloud + kept ${unsavedTail.length} unsaved local msg(s)`
+            : `Synced latest "${dbMatch.title}" from cloud (${dbCount} msgs)`,
+      });
+      setTimeout(() => setSaveSuccessNotice({ show: false, text: "" }), 3500);
+    }
+
+    return true;
+  };
+
+  const refreshSavedChatsFromServer = async (force = false) => {
+    if (isGeneratingRef.current || isSavingRef.current) return;
+    const now = Date.now();
+    if (!force && now - lastSyncAtRef.current < 4000) return;
+    lastSyncAtRef.current = now;
+
+    if (force) setIsSyncingChats(true);
+    try {
+      const res = await fetch("/api/ai/save-chat", {
+        method: "GET",
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data?.success || !Array.isArray(data.chats)) return;
+
+      const freshChats: SavedChatSession[] = data.chats;
+      setSavedSessions(freshChats);
+      try {
+        const cacheMeta = freshChats.map((s) => ({
+          id: s.id,
+          title: s.title,
+          messageCount: s.messages?.length || s.messageCount,
+          createdAt: s.createdAt,
+          updatedAt: s.updatedAt,
+          tradeId: s.tradeId,
+        }));
+        localStorage.setItem(AI_STORAGE_KEYS.SAVED_CHATS_META, JSON.stringify(cacheMeta));
+      } catch {}
+
+      reconcileActiveChatWithDB(freshChats, { showToast: true });
     } catch {
-      // ignore
+      // ignore offline or transient network failure silently
+    } finally {
+      if (force) setIsSyncingChats(false);
     }
   };
 
+  // Sync saved chats from DB prop, with localStorage fallback for offline cache
+  useEffect(() => {
+    if (initialSavedChats && initialSavedChats.length > 0) {
+      setSavedSessions(initialSavedChats);
+      try {
+        const cacheMeta = initialSavedChats.map((s) => ({
+          id: s.id,
+          title: s.title,
+          messageCount: s.messages?.length || s.messageCount,
+          createdAt: s.createdAt,
+          updatedAt: s.updatedAt,
+          tradeId: s.tradeId,
+        }));
+        localStorage.setItem(AI_STORAGE_KEYS.SAVED_CHATS_META, JSON.stringify(cacheMeta));
+      } catch {}
+      if (hasHydratedDraftRef.current) {
+        reconcileActiveChatWithDB(initialSavedChats, { showToast: true });
+      }
+    } else {
+      try {
+        const cached =
+          localStorage.getItem(AI_STORAGE_KEYS.SAVED_CHATS_META) ||
+          localStorage.getItem(AI_STORAGE_KEYS.SAVED_CHATS_LEGACY);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed)) setSavedSessions(parsed);
+        }
+      } catch (e) {
+        console.error("Error loading cached chats:", e);
+      }
+    }
+  }, [initialSavedChats]);
+
   useEffect(() => {
     try {
-      let restoredCount = 0;
+      // Account hygiene: if another user signed in on this device, clear previous user's local chat cache
+      const storedUserId = localStorage.getItem(AI_STORAGE_KEYS.DRAFT_USER_ID);
+      if (currentUserId && storedUserId && storedUserId !== currentUserId) {
+        clearAllCoachStorage();
+      }
+      if (currentUserId) {
+        localStorage.setItem(AI_STORAGE_KEYS.DRAFT_USER_ID, currentUserId);
+      }
+
+      let restoredMsgs: Message[] = [];
       const savedDraft =
-        localStorage.getItem("trading_journal_draft_chat") ||
-        sessionStorage.getItem("trading_journal_temp_chat");
+        localStorage.getItem(AI_STORAGE_KEYS.DRAFT_CHAT) ||
+        sessionStorage.getItem(AI_STORAGE_KEYS.TEMP_CHAT);
       if (savedDraft) {
         const parsed = JSON.parse(savedDraft);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const normalized = parsed.map((m: Message) => ({ ...m, isTyping: false }));
-          setMessages(normalized);
-          restoredCount = normalized.length;
+          restoredMsgs = parsed.map((m: Message) => ({ ...m, isTyping: false }));
+          setMessages(restoredMsgs);
         }
       }
 
       const savedId =
-        localStorage.getItem("trading_journal_draft_chat_id") ||
-        sessionStorage.getItem("trading_journal_temp_chat_id");
+        localStorage.getItem(AI_STORAGE_KEYS.DRAFT_CHAT_ID) ||
+        sessionStorage.getItem(AI_STORAGE_KEYS.TEMP_CHAT_ID) ||
+        "";
+      const savedCountRaw =
+        localStorage.getItem(AI_STORAGE_KEYS.DRAFT_CHAT_SAVED_COUNT) ||
+        sessionStorage.getItem(AI_STORAGE_KEYS.TEMP_CHAT_SAVED_COUNT);
+      const savedCountNum = savedCountRaw ? Number(savedCountRaw) : restoredMsgs.length;
+      const savedUpdatedAt = localStorage.getItem(AI_STORAGE_KEYS.DRAFT_CHAT_UPDATED_AT) || "";
+      const savedRewindFlag = localStorage.getItem(AI_STORAGE_KEYS.DRAFT_CHAT_REWIND) === "1";
+      isLocalRewindRef.current = savedRewindFlag;
+
       if (savedId) {
         setCurrentChatId(savedId);
-        const savedCount =
-          localStorage.getItem("trading_journal_draft_chat_saved_count") ||
-          sessionStorage.getItem("trading_journal_temp_chat_saved_count");
-        if (savedCount) {
-          setLastSavedMessageCount(Number(savedCount));
-        } else if (restoredCount > 0) {
-          setLastSavedMessageCount(restoredCount);
+        currentChatIdRef.current = savedId;
+        setLastSavedMessageCount(savedCountNum);
+        lastSavedCountRef.current = savedCountNum;
+        if (savedUpdatedAt) {
+          setLocalUpdatedAt(savedUpdatedAt);
+          localUpdatedAtRef.current = savedUpdatedAt;
         }
       }
 
       const savedTitle =
-        localStorage.getItem("trading_journal_draft_chat_title") ||
-        sessionStorage.getItem("trading_journal_temp_chat_title");
+        localStorage.getItem(AI_STORAGE_KEYS.DRAFT_CHAT_TITLE) ||
+        sessionStorage.getItem(AI_STORAGE_KEYS.TEMP_CHAT_TITLE);
       if (savedTitle) {
         setCurrentChatTitle(savedTitle);
       }
 
-      const savedInputDraft = localStorage.getItem("trading_journal_draft_input");
+      const savedInputDraft = localStorage.getItem(AI_STORAGE_KEYS.DRAFT_INPUT);
       if (savedInputDraft) {
         setInput(savedInputDraft);
+      }
+
+      // Immediately reconcile stale local cache against DB SSR snapshot if a newer version exists
+      if (savedId && initialSavedChats.length > 0) {
+        reconcileActiveChatWithDB(initialSavedChats, {
+          chatId: savedId,
+          currentMsgs: restoredMsgs,
+          baseSavedCount: savedCountNum,
+          baseUpdatedAt: savedUpdatedAt,
+          showToast: true,
+        });
       }
     } catch (e) {
       console.error("Error restoring draft chat from localStorage:", e);
@@ -402,19 +594,42 @@ export function AIChatInterface({
     }
   }, []);
 
+  // Cross-device live sync: pull latest DB chats on mount (bypasses router cache) and when returning to this tab/device
+  useEffect(() => {
+    refreshSavedChatsFromServer(false);
+
+    const handleVisibilityOrFocus = () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      refreshSavedChatsFromServer(false);
+    };
+
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+    return () => {
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+    };
+  }, []);
+
   // Auto-persist active browser conversation to localStorage on every change (never touches DB until user clicks Save)
   useEffect(() => {
     if (!hasHydratedDraftRef.current) return;
     if (messages.length > 1 || (messages.length === 1 && messages[0].role === "user")) {
-      saveDraftToLocalStorage(messages, currentChatId, currentChatTitle);
+      saveDraftToLocalStorage(
+        messages,
+        currentChatId,
+        currentChatTitle,
+        currentChatId ? lastSavedMessageCount : undefined,
+        currentChatId ? localUpdatedAt : undefined
+      );
     }
-  }, [messages, currentChatId, currentChatTitle]);
+  }, [messages, currentChatId, currentChatTitle, lastSavedMessageCount, localUpdatedAt]);
 
   useEffect(() => {
     if (!hasHydratedDraftRef.current) return;
     try {
-      if (input) localStorage.setItem("trading_journal_draft_input", input);
-      else localStorage.removeItem("trading_journal_draft_input");
+      if (input) localStorage.setItem(AI_STORAGE_KEYS.DRAFT_INPUT, input);
+      else localStorage.removeItem(AI_STORAGE_KEYS.DRAFT_INPUT);
     } catch {
       // ignore
     }
@@ -687,11 +902,24 @@ export function AIChatInterface({
         finalResultChat = result.chat;
       }
 
+      isLocalRewindRef.current = false;
+      try {
+        localStorage.removeItem(AI_STORAGE_KEYS.DRAFT_CHAT_REWIND);
+      } catch {}
+
+      const savedUpdatedAt = finalResultChat?.updatedAt || new Date().toISOString();
       setCurrentChatId(savedId);
       setCurrentChatTitle(savedTitle);
       setLastSavedMessageCount(totalMessages);
+      setLocalUpdatedAt(savedUpdatedAt);
 
-      saveDraftToLocalStorage(sanitizedClientMessages, savedId, savedTitle, totalMessages);
+      saveDraftToLocalStorage(
+        sanitizedClientMessages,
+        savedId,
+        savedTitle,
+        totalMessages,
+        savedUpdatedAt
+      );
 
       const newSession: SavedChatSession = {
         id: savedId,
@@ -751,16 +979,24 @@ export function AIChatInterface({
   };
 
   const handleLoadSession = (session: SavedChatSession) => {
+    isLocalRewindRef.current = false;
+    try {
+      localStorage.removeItem(AI_STORAGE_KEYS.DRAFT_CHAT_REWIND);
+    } catch {}
+
+    const sessionMsgs = Array.isArray(session.messages) ? session.messages : [];
     setCurrentChatId(session.id);
     setCurrentChatTitle(session.title);
-    setLastSavedMessageCount(session.messages.length);
+    setLastSavedMessageCount(sessionMsgs.length);
+    setLocalUpdatedAt(session.updatedAt);
     saveDraftToLocalStorage(
-      session.messages,
+      sessionMsgs,
       session.id,
       session.title,
-      session.messages.length
+      sessionMsgs.length,
+      session.updatedAt
     );
-    setMessages(session.messages);
+    setMessages(sessionMsgs);
     if (session.tradeId) {
       setSelectedTradeId(session.tradeId);
     }
@@ -792,15 +1028,19 @@ export function AIChatInterface({
     });
 
     if (currentChatId === id) {
+      isLocalRewindRef.current = false;
       setCurrentChatId("");
       setCurrentChatTitle("");
       setLastSavedMessageCount(0);
+      setLocalUpdatedAt("");
       try {
-        localStorage.removeItem("trading_journal_draft_chat_id");
-        localStorage.removeItem("trading_journal_draft_chat_title");
-        localStorage.removeItem("trading_journal_draft_chat_saved_count");
-        sessionStorage.removeItem("trading_journal_temp_chat_id");
-        sessionStorage.removeItem("trading_journal_temp_chat_title");
+        localStorage.removeItem(AI_STORAGE_KEYS.DRAFT_CHAT_ID);
+        localStorage.removeItem(AI_STORAGE_KEYS.DRAFT_CHAT_TITLE);
+        localStorage.removeItem(AI_STORAGE_KEYS.DRAFT_CHAT_SAVED_COUNT);
+        localStorage.removeItem(AI_STORAGE_KEYS.DRAFT_CHAT_UPDATED_AT);
+        localStorage.removeItem(AI_STORAGE_KEYS.DRAFT_CHAT_REWIND);
+        sessionStorage.removeItem(AI_STORAGE_KEYS.TEMP_CHAT_ID);
+        sessionStorage.removeItem(AI_STORAGE_KEYS.TEMP_CHAT_TITLE);
       } catch {}
     }
   };
@@ -830,6 +1070,7 @@ export function AIChatInterface({
     setCurrentChatId("");
     setCurrentChatTitle("");
     setLastSavedMessageCount(0);
+    setLocalUpdatedAt("");
     setInput("");
     setAttachedImage(null);
     setAttachedFile(null);
@@ -1147,8 +1388,10 @@ export function AIChatInterface({
 
     setMessages([...historyBefore, updatedUserMsg]);
     setLastSavedMessageCount(0);
+    isLocalRewindRef.current = true;
     try {
-      localStorage.setItem("trading_journal_draft_chat_saved_count", "0");
+      localStorage.setItem(AI_STORAGE_KEYS.DRAFT_CHAT_SAVED_COUNT, "0");
+      localStorage.setItem(AI_STORAGE_KEYS.DRAFT_CHAT_REWIND, "1");
     } catch {}
 
     await executeAIRequest(historyBefore, updatedUserMsg, preservedImageUrl);
@@ -1367,7 +1610,10 @@ export function AIChatInterface({
               </button>
 
               <button
-                onClick={() => setShowSavedModal(true)}
+                onClick={() => {
+                  setShowSavedModal(true);
+                  refreshSavedChatsFromServer(false);
+                }}
                 title="View saved coaching sessions"
                 className="flex items-center gap-1 px-1.5 py-1 rounded-lg text-[10px] font-semibold bg-surface border border-border-solid text-soft hover:text-clean cursor-pointer shrink-0"
               >
@@ -1511,7 +1757,10 @@ export function AIChatInterface({
               </button>
 
               <button
-                onClick={() => setShowSavedModal(true)}
+                onClick={() => {
+                  setShowSavedModal(true);
+                  refreshSavedChatsFromServer(false);
+                }}
                 title="View your saved coaching conversations from database"
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-surface border border-border-solid text-soft hover:text-clean hover:border-border transition-all cursor-pointer shrink-0"
               >
@@ -2369,12 +2618,24 @@ export function AIChatInterface({
                   <p className="text-[11px] text-muted">Saved to database & available across all sessions</p>
                 </div>
               </div>
-              <button
-                onClick={() => setShowSavedModal(false)}
-                className="h-8 w-8 rounded-xl bg-surface hover:bg-elevated text-muted hover:text-clean flex items-center justify-center cursor-pointer transition-all"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => refreshSavedChatsFromServer(true)}
+                  disabled={isSyncingChats}
+                  title="Sync latest chats from database"
+                  className="h-8 px-2.5 rounded-xl bg-surface hover:bg-elevated border border-border-solid text-xs font-semibold text-soft hover:text-ai flex items-center gap-1.5 cursor-pointer transition-all disabled:opacity-60"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 text-ai ${isSyncingChats ? "animate-spin" : ""}`} />
+                  <span className="hidden xs:inline">{isSyncingChats ? "Syncing..." : "Sync"}</span>
+                </button>
+                <button
+                  onClick={() => setShowSavedModal(false)}
+                  className="h-8 w-8 rounded-xl bg-surface hover:bg-elevated text-muted hover:text-clean flex items-center justify-center cursor-pointer transition-all"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
             {/* Sessions List */}

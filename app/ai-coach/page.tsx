@@ -6,6 +6,8 @@ import { prisma } from "@/lib/prisma";
 import { AIChatInterface } from "@/components/ai-coach/ai-chat-interface";
 import { Suspense } from "react";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "AI Coach & Psychology Desk — Trading OS",
   description: "AI-powered trading mentor, trade breakdown, and psychological discipline companion.",
@@ -29,7 +31,12 @@ export default async function AICoachPage() {
 
   return (
     <Suspense fallback={<div className="p-8 text-center text-xs text-muted">Loading AI Coach Desk...</div>}>
-      <AIChatInterface initialTrades={trades} rulesCount={rulesCount} initialSavedChats={savedChats} />
+      <AIChatInterface
+        initialTrades={trades}
+        rulesCount={rulesCount}
+        initialSavedChats={savedChats}
+        currentUserId={userId || ""}
+      />
     </Suspense>
   );
 }

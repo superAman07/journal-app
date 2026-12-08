@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useSession, signOut } from "next-auth/react";
 import { useState } from "react";
+import { clearAllCoachStorage } from "@/lib/utils/ai-storage";
 import {
   LayoutDashboard,
   BookOpen,
@@ -115,6 +116,7 @@ export function MobileNav() {
                 <button
                   onClick={() => {
                     setMoreOpen(false);
+                    clearAllCoachStorage();
                     signOut({ callbackUrl: "/login" });
                   }}
                   className="flex flex-col items-center gap-1.5 p-4 rounded-xl text-loss hover:bg-loss/10 transition-all cursor-pointer col-span-3 font-semibold"

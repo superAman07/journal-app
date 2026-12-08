@@ -259,15 +259,18 @@ export async function getSavedChatsFromDB() {
       orderBy: { updatedAt: "desc" },
     });
 
-    return chats.map((c) => ({
-      id: c.id,
-      title: c.title,
-      tradeId: c.tradeId || undefined,
-      messageCount: c.messageCount,
-      messages: c.messages as any[],
-      createdAt: c.createdAt.toISOString(),
-      updatedAt: c.updatedAt.toISOString(),
-    }));
+    return chats.map((c) => {
+      const msgs = Array.isArray(c.messages) ? (c.messages as any[]) : [];
+      return {
+        id: c.id,
+        title: c.title,
+        tradeId: c.tradeId || undefined,
+        messageCount: msgs.length > 0 ? msgs.length : c.messageCount,
+        messages: msgs,
+        createdAt: c.createdAt.toISOString(),
+        updatedAt: c.updatedAt.toISOString(),
+      };
+    });
   } catch (error) {
     console.error("[getSavedChatsFromDB] Error:", error);
     return [];

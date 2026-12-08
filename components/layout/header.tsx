@@ -7,6 +7,7 @@ import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { LiveTicker } from "@/components/layout/live-ticker";
 import { Logo } from "@/components/ui/logo";
 import { isVipFounder } from "@/lib/auth/permissions";
+import { clearAllCoachStorage } from "@/lib/utils/ai-storage";
 
 export function Header() {
   const { data: session } = useSession();
@@ -77,7 +78,10 @@ export function Header() {
                 </div>
               )}
               <button
-                onClick={() => signOut({ callbackUrl: "/login" })}
+                onClick={() => {
+                  clearAllCoachStorage();
+                  signOut({ callbackUrl: "/login" });
+                }}
                 title="Sign Out"
                 className="p-1.5 rounded-lg hover:bg-elevated text-dim hover:text-loss transition-colors cursor-pointer"
               >

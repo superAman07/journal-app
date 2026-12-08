@@ -171,9 +171,20 @@ export async function POST(req: Request) {
         where: { id: existing.id },
         data: {
           messages: combinedMessages,
-          messageCount: totalCount,
+          messageCount: combinedMessages.length,
         },
       });
+
+      const isFinalChunk =
+        typeof totalChunks === "number" && chunkIndex >= totalChunks - 1;
+      if (isFinalChunk) {
+        await syncSavedMessagesToBrain(
+          session.user.id,
+          updated.id,
+          updated.title,
+          combinedMessages
+        );
+      }
 
       return NextResponse.json({
         success: true,
@@ -189,6 +200,12 @@ export async function POST(req: Request) {
     }
 
     // First chunk (chunkIndex === 0) or Full Save (chunkIndex === undefined)
+    const isMultiChunkStart =
+      typeof chunkIndex === "number" &&
+      typeof totalChunks === "number" &&
+      chunkIndex === 0 &&
+      totalChunks > 1;
+
     if (id) {
       const existing = await prisma.savedAIChat.findFirst({
         where: { id, userId: session.user.id },
@@ -201,16 +218,18 @@ export async function POST(req: Request) {
             title: title?.trim() || existing.title,
             tradeId: tradeId || null,
             messages: sanitizedMessages,
-            messageCount: totalCount,
+            messageCount: isMultiChunkStart ? sanitizedMessages.length : totalCount,
           },
         });
 
-        await syncSavedMessagesToBrain(
-          session.user.id,
-          updated.id,
-          updated.title,
-          sanitizedMessages
-        );
+        if (!isMultiChunkStart) {
+          await syncSavedMessagesToBrain(
+            session.user.id,
+            updated.id,
+            updated.title,
+            sanitizedMessages
+          );
+        }
 
         return NextResponse.json({
           success: true,
@@ -233,16 +252,18 @@ export async function POST(req: Request) {
         title: title?.trim() || "Trading Coaching Session",
         tradeId: tradeId || null,
         messages: sanitizedMessages,
-        messageCount: totalCount,
+        messageCount: isMultiChunkStart ? sanitizedMessages.length : totalCount,
       },
     });
 
-    await syncSavedMessagesToBrain(
-      session.user.id,
-      created.id,
-      created.title,
-      sanitizedMessages
-    );
+    if (!isMultiChunkStart) {
+      await syncSavedMessagesToBrain(
+        session.user.id,
+        created.id,
+        created.title,
+        sanitizedMessages
+      );
+    }
 
     return NextResponse.json({
       success: true,
@@ -276,17 +297,27 @@ export async function GET() {
       orderBy: { updatedAt: "desc" },
     });
 
-    const formatted = chats.map((c) => ({
-      id: c.id,
-      title: c.title,
-      tradeId: c.tradeId || undefined,
-      messageCount: c.messageCount,
-      messages: c.messages as any[],
-      createdAt: c.createdAt.toISOString(),
-      updatedAt: c.updatedAt.toISOString(),
-    }));
+    const formatted = chats.map((c) => {
+      const msgs = Array.isArray(c.messages) ? (c.messages as any[]) : [];
+      return {
+        id: c.id,
+        title: c.title,
+        tradeId: c.tradeId || undefined,
+        messageCount: msgs.length > 0 ? msgs.length : c.messageCount,
+        messages: msgs,
+        createdAt: c.createdAt.toISOString(),
+        updatedAt: c.updatedAt.toISOString(),
+      };
+    });
 
-    return NextResponse.json({ success: true, chats: formatted });
+    return NextResponse.json(
+      { success: true, chats: formatted },
+      {
+        headers: {
+          "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+        },
+      }
+    );
   } catch (error: any) {
     console.error("[/api/ai/save-chat GET] Error:", error);
     return NextResponse.json(

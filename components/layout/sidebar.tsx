@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { Logo } from "@/components/ui/logo";
+import { clearAllCoachStorage } from "@/lib/utils/ai-storage";
 
 const NAV_SECTIONS = [
   {
@@ -158,7 +159,10 @@ export function Sidebar() {
             </div>
             {!collapsed && (
               <button
-                onClick={() => signOut({ callbackUrl: "/login" })}
+                onClick={() => {
+                  clearAllCoachStorage();
+                  signOut({ callbackUrl: "/login" });
+                }}
                 title="Sign out"
                 className="p-1.5 rounded-lg hover:bg-elevated text-dim hover:text-loss transition-colors cursor-pointer shrink-0"
               >
