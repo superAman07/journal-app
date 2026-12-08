@@ -1,8 +1,72 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import {
+  upsertBrainMemory,
+  buildCompactBacktestMemoryContent,
+} from "@/lib/services/ai-brain-service";
 
 export const maxDuration = 60;
+
+async function syncSavedMessagesToBrain(
+  userId: string,
+  chatId: string,
+  chatTitle: string,
+  messages: any[]
+) {
+  try {
+    for (const m of messages) {
+      if (m?.fileAttachment?.name && m?.fileAttachment?.digestText) {
+        const compact = buildCompactBacktestMemoryContent(String(m.fileAttachment.digestText));
+        if (compact) {
+          await upsertBrainMemory(userId, {
+            type: m.fileAttachment.isBacktest ? "BACKTEST" : "CHAT_SUMMARY",
+            title: `${m.fileAttachment.isBacktest ? "Backtest" : "Data File"}: ${String(
+              m.fileAttachment.name
+            ).slice(0, 85)}`,
+            content: compact,
+            isPinned: Boolean(m.fileAttachment.isBacktest),
+            sourceChatId: chatId,
+          });
+        }
+      }
+    }
+
+    const userTurns = messages.filter(
+      (m) => m?.role === "user" && typeof m?.content === "string" && m.content.trim().length > 12
+    );
+    const assistantTurns = messages.filter(
+      (m) =>
+        m?.role === "assistant" &&
+        typeof m?.content === "string" &&
+        !m.content.startsWith("💡") &&
+        !m.content.startsWith("Welcome to your Trading Psychology")
+    );
+
+    if (userTurns.length >= 2 && assistantTurns.length >= 1) {
+      const topicSnippet = userTurns
+        .slice(0, 2)
+        .map((u) => u.content.replace(/\s+/g, " ").trim().slice(0, 140))
+        .join(" | ");
+      const latestTakeaway = assistantTurns[assistantTurns.length - 1].content
+        .replace(/```[\s\S]*?```/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 420);
+
+      if (latestTakeaway) {
+        await upsertBrainMemory(userId, {
+          type: "CHAT_SUMMARY",
+          title: `Session: ${(chatTitle || "Coaching Session").slice(0, 80)}`,
+          content: `Topics: ${topicSnippet}\nKey Coach Guidance: ${latestTakeaway}`,
+          sourceChatId: chatId,
+        });
+      }
+    }
+  } catch (err) {
+    console.warn("[syncSavedMessagesToBrain] Failed safely:", err);
+  }
+}
 
 function sanitizeMessages(messages: any[]): any[] {
   if (!Array.isArray(messages)) return [];
@@ -141,6 +205,13 @@ export async function POST(req: Request) {
           },
         });
 
+        await syncSavedMessagesToBrain(
+          session.user.id,
+          updated.id,
+          updated.title,
+          sanitizedMessages
+        );
+
         return NextResponse.json({
           success: true,
           chat: {
@@ -165,6 +236,13 @@ export async function POST(req: Request) {
         messageCount: totalCount,
       },
     });
+
+    await syncSavedMessagesToBrain(
+      session.user.id,
+      created.id,
+      created.title,
+      sanitizedMessages
+    );
 
     return NextResponse.json({
       success: true,

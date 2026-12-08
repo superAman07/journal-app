@@ -1,4 +1,8 @@
 import { prisma } from "@/lib/prisma";
+import {
+  recallRelevantBrainMemories,
+  BrainMemoryItem,
+} from "@/lib/services/ai-brain-service";
 
 export interface AIChatMessage {
   role: "user" | "assistant" | "system";
@@ -12,12 +16,12 @@ export interface AICoachResponse {
   provider: string;
 }
 
-export async function getUserTradingContext(userId: string) {
+export async function getUserTradingContext(userId: string, queryText = "") {
   try {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    const [recentTrades, activeRules, todayTrades, strategies, distinctSetups] = await Promise.all([
+    const [recentTrades, activeRules, todayTrades, strategies, distinctSetups, brainMemories] = await Promise.all([
       prisma.trade.findMany({
         where: { userId },
         orderBy: { date: "desc" },
@@ -67,6 +71,7 @@ export async function getUserTradingContext(userId: string) {
         select: { setup: true },
         distinct: ["setup"],
       }),
+      recallRelevantBrainMemories(userId, queryText, 10),
     ]);
 
     let streakCount = 0;
@@ -166,6 +171,7 @@ export async function getUserTradingContext(userId: string) {
       recentWinRate: `${winRate}%`,
       strategies: userStrategies,
       recordedSetups,
+      brainMemories,
     };
   } catch (error) {
     console.error("[getUserTradingContext] Error:", error);
@@ -225,7 +231,25 @@ export function buildTradingSystemPrompt(
       ? context.recordedSetups.join(", ")
       : "None logged yet";
 
-    contextSummary = `=== TRADER'S ACTIVE PLAYBOOK & STRATEGIES (FROM DATABASE) ===
+    const memories: BrainMemoryItem[] = Array.isArray(context.brainMemories)
+      ? context.brainMemories
+      : [];
+
+    const brainSection =
+      memories.length > 0
+        ? memories
+            .map(
+              (m, i) =>
+                `  ${i + 1}. [${m.type}${m.isPinned ? " ★PINNED" : ""}] ${m.title} (${m.updatedAt.split("T")[0]})\n     ${m.content}`
+            )
+            .join("\n")
+        : "  No cross-chat memories recorded yet. As you chat, upload backtests, or analyze trades, I will automatically remember key insights here.";
+
+    contextSummary = `=== AI SECOND BRAIN (PERSISTENT CROSS-CHAT MEMORY & PAST BACKTESTS) ===
+${brainSection}
+====================================================================
+
+=== TRADER'S ACTIVE PLAYBOOK & STRATEGIES (FROM DATABASE) ===
 ${strategiesSummary}
 ============================================================
 
@@ -449,6 +473,15 @@ DIRECTIVES:
         6. **Concrete Optimization Playbook:** Give 2-4 crisp, testable filter rules (e.g. "Exclude 14:00-15:00 trades" or "Skip Thursdays") with projected impact, and offer to convert this into a saved Strategy Playbook!
       * ALWAYS include 1 clean \`\`\`visual:chart (bar chart of Monthly PnL, Day-of-Week PnL, or Side comparison using the exact numbers from the digest) whenever backtest breakdown data is present!
       * If the uploaded file is NOT a trading backtest (e.g., OHLCV dataset, general Excel table, JSON, text notes), analyze all sheets/columns thoroughly using the exact column stats and sample rows provided.
+
+11. AI SECOND BRAIN — CROSS-CHAT RECALL & AUTOMATIC MEMORY CAPTURE (CRITICAL):
+    - RECALL: You have access to 'AI SECOND BRAIN' above containing the trader's previously audited backtests, past session breakthroughs, strategy discoveries, and recurring psychological patterns.
+      * Reference relevant memories naturally across new chats like an intelligent trading buddy (e.g., "Based on your Nifty Backtest from earlier where Thursday expiry choppy hours hurt your Profit Factor..."), instead of forcing the trader to repeat everything!
+    - AUTO-CAPTURE: When (and ONLY when) the current exchange reveals a genuinely important, reusable takeaway worth remembering in future chats (for example: a new backtest optimization finding, a confirmed strategy rule refinement, a deep psychology trigger/root cause, or a concrete trading commitment/milestone):
+      * Silently append 1 compact JSON tag at the very end of your reply in this exact format:
+        [[MEMORY: {"type": "PSYCHOLOGY" | "BACKTEST" | "STRATEGY_RULE" | "MILESTONE", "title": "Short specific title (max 70 chars)", "content": "Concise factual takeaway with exact numbers/rules (max 450 chars)"}]]
+      * DO NOT emit [[MEMORY: ...]] for greetings, generic questions, simple acknowledgments, or facts already stored identically in AI SECOND BRAIN.
+      * NEVER mention the [[MEMORY:...]] syntax in your visible prose — the backend automatically strips it and saves it to the trader's Second Brain!
 
 Reminder: "Survival first, execution second, profit takes care of itself."`;
 }

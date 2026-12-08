@@ -7,6 +7,11 @@ import {
   callNvidiaNIM,
   callGemini,
 } from "@/lib/services/ai-coach-service";
+import {
+  upsertBrainMemory,
+  buildCompactBacktestMemoryContent,
+  extractInlineMemoryTags,
+} from "@/lib/services/ai-brain-service";
 
 export const maxDuration = 60;
 
@@ -34,7 +39,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Messages array is required" }, { status: 400 });
     }
 
-    const tradingContext = await getUserTradingContext(session.user.id);
+    const latestUserText =
+      [...messages].reverse().find((m: any) => m?.role === "user")?.content || "";
+
+    const tradingContext = await getUserTradingContext(session.user.id, String(latestUserText));
 
     let specificTrade = null;
     if (tradeId) {
@@ -113,12 +121,51 @@ export async function POST(req: Request) {
       throw new Error(`AI providers temporarily unavailable: ${errors.join("; ")}`);
     }
 
+    // 1. Automatically extract & persist inline [[MEMORY: ...]] insights emitted by AI Coach
+    const { cleanedContent, memories } = extractInlineMemoryTags(response.content);
+    const savedMemoryTitles: string[] = [];
+
+    const memoryTasks: Promise<any>[] = [];
+
+    // 2. Automatically persist compact backtest/file metrics into AI Second Brain whenever a file is analyzed
+    if (fileContext?.name && fileContext?.digestText) {
+      const compactSummary = buildCompactBacktestMemoryContent(String(fileContext.digestText));
+      if (compactSummary) {
+        const backtestTitle = fileContext.isBacktest
+          ? `Backtest: ${String(fileContext.name).slice(0, 85)}`
+          : `Data File: ${String(fileContext.name).slice(0, 85)}`;
+        memoryTasks.push(
+          upsertBrainMemory(session.user.id, {
+            type: fileContext.isBacktest ? "BACKTEST" : "CHAT_SUMMARY",
+            title: backtestTitle,
+            content: compactSummary,
+            isPinned: Boolean(fileContext.isBacktest),
+          }).then((saved) => {
+            if (saved) savedMemoryTitles.push(saved.title);
+          })
+        );
+      }
+    }
+
+    for (const mem of memories.slice(0, 2)) {
+      memoryTasks.push(
+        upsertBrainMemory(session.user.id, mem).then((saved) => {
+          if (saved) savedMemoryTitles.push(saved.title);
+        })
+      );
+    }
+
+    if (memoryTasks.length > 0) {
+      await Promise.allSettled(memoryTasks);
+    }
+
     return NextResponse.json({
       success: true,
-      message: response.content,
+      message: cleanedContent,
       reasoning: response.reasoning || null,
       modelUsed: response.modelUsed,
       provider: response.provider,
+      capturedMemories: savedMemoryTitles,
     });
   } catch (error: any) {
     console.error("[POST /api/ai/chat] Error:", error);

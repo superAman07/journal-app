@@ -291,18 +291,22 @@ model Goal {
   @@map("goals")
 }
 
-// AI Insight Model
+// AI Insight & Persistent Cross-Chat Brain Memory Model
 model AIInsight {
-  id        String   @id @default(cuid())
-  userId    String
-  type      String   // PATTERN, MISTAKE_WARNING, WEEKLY_SUMMARY, TRADE_REVIEW
-  title     String
-  content   String   @db.Text
-  isRead    Boolean  @default(false)
-  createdAt DateTime @default(now())
+  id           String   @id @default(cuid())
+  userId       String
+  type         String   // BACKTEST, STRATEGY_RULE, PSYCHOLOGY, CHAT_SUMMARY, MILESTONE, PATTERN
+  title        String
+  content      String   @db.Text
+  isRead       Boolean  @default(false)
+  isPinned     Boolean  @default(false)
+  sourceChatId String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([userId, createdAt])
   @@map("ai_insights")
 }
 

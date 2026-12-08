@@ -124,8 +124,11 @@ export function FormattedMessage({
   isTyping?: boolean;
   sessionScreenshots?: { url: string; stage?: string; caption?: string; date?: string }[];
 }) {
-  // Auto-close open codeblocks if generation was cut off or in typewriter transition
-  let safeContent = content;
+  // Strip any complete or partial inline [[MEMORY: ...]] tags cleanly during streaming/rendering
+  let safeContent = content
+    .replace(/\[\[MEMORY:[\s\S]*?\]\]/gi, "")
+    .replace(/\[\[MEMORY:[\s\S]*$/gi, "")
+    .trimEnd();
   const backtickCount = (safeContent.match(/```/g) || []).length;
   if (backtickCount % 2 === 1) {
     if (/```visual:[a-zA-Z0-9_-]+[\s\S]*$/.test(safeContent)) {
