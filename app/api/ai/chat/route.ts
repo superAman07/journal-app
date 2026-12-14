@@ -7,6 +7,7 @@ import {
   callNvidiaNIM,
   callGemini,
 } from "@/lib/services/ai-coach-service";
+import { resolveAIAgent } from "@/lib/services/ai-agents";
 import {
   upsertBrainMemory,
   buildCompactBacktestMemoryContent,
@@ -33,7 +34,15 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json();
-    const { messages, tradeId, imageUrl, fileContext, provider = "Auto", model } = body;
+    const {
+      messages,
+      tradeId,
+      imageUrl,
+      fileContext,
+      provider = "Auto",
+      model,
+      agentId = "auto",
+    } = body;
 
     if (!messages || !Array.isArray(messages) || messages.length === 0) {
       return NextResponse.json({ error: "Messages array is required" }, { status: 400 });
@@ -58,19 +67,33 @@ export async function POST(req: Request) {
       });
     }
 
-    const systemPrompt = buildTradingSystemPrompt(tradingContext, specificTrade, fileContext);
+    const resolvedAgent = resolveAIAgent({
+      requestedAgent: agentId,
+      latestUserMessage: String(latestUserText),
+      hasFileContext: Boolean(fileContext?.digestText),
+      hasSpecificTrade: Boolean(specificTrade),
+      hasImage: Boolean(imageUrl),
+    });
+
+    const systemPrompt = buildTradingSystemPrompt(
+      tradingContext,
+      specificTrade,
+      fileContext,
+      resolvedAgent.profile
+    );
+    const preferredTemp = resolvedAgent.profile.preferredTemperature;
 
     let response;
     const errors: string[] = [];
 
     if (provider === "Google Gemini") {
       try {
-        response = await callGemini(messages, systemPrompt, imageUrl, model);
+        response = await callGemini(messages, systemPrompt, imageUrl, model, preferredTemp);
       } catch (err: any) {
         errors.push(`Gemini: ${err.message}`);
         if (hasNvidiaKey()) {
           try {
-            response = await callNvidiaNIM(messages, systemPrompt, undefined, imageUrl);
+            response = await callNvidiaNIM(messages, systemPrompt, undefined, imageUrl, preferredTemp);
           } catch (nErr: any) {
             errors.push(`NVIDIA fallback: ${nErr.message}`);
           }
@@ -78,12 +101,12 @@ export async function POST(req: Request) {
       }
     } else if (provider === "NVIDIA NIM") {
       try {
-        response = await callNvidiaNIM(messages, systemPrompt, model, imageUrl);
+        response = await callNvidiaNIM(messages, systemPrompt, model, imageUrl, preferredTemp);
       } catch (err: any) {
         errors.push(`NVIDIA: ${err.message}`);
         if (hasGeminiKey()) {
           try {
-            response = await callGemini(messages, systemPrompt, imageUrl);
+            response = await callGemini(messages, systemPrompt, imageUrl, undefined, preferredTemp);
           } catch (gErr: any) {
             errors.push(`Gemini fallback: ${gErr.message}`);
           }
@@ -91,10 +114,9 @@ export async function POST(req: Request) {
       }
     } else {
       // Auto Provider Selection:
-      // If an image/screenshot is attached, or if Gemini is available, Gemini is primary for sub-2s speed & native vision
       if (hasGeminiKey()) {
         try {
-          response = await callGemini(messages, systemPrompt, imageUrl);
+          response = await callGemini(messages, systemPrompt, imageUrl, undefined, preferredTemp);
         } catch (err: any) {
           errors.push(`Gemini: ${err.message}`);
         }
@@ -102,7 +124,7 @@ export async function POST(req: Request) {
 
       if (!response && hasNvidiaKey()) {
         try {
-          response = await callNvidiaNIM(messages, systemPrompt, undefined, imageUrl);
+          response = await callNvidiaNIM(messages, systemPrompt, undefined, imageUrl, preferredTemp);
         } catch (err: any) {
           errors.push(`NVIDIA: ${err.message}`);
         }
@@ -165,6 +187,9 @@ export async function POST(req: Request) {
       reasoning: response.reasoning || null,
       modelUsed: response.modelUsed,
       provider: response.provider,
+      agentId: resolvedAgent.profile.id,
+      agentName: `${resolvedAgent.profile.badgeEmoji} ${resolvedAgent.profile.name}`,
+      autoRouted: resolvedAgent.autoRouted,
       capturedMemories: savedMemoryTitles,
     });
   } catch (error: any) {

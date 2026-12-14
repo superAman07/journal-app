@@ -36,6 +36,7 @@ export default async function AICoachPage() {
         rulesCount={rulesCount}
         initialSavedChats={savedChats}
         currentUserId={userId || ""}
+        currentUserName={session?.user?.name || ""}
       />
     </Suspense>
   );

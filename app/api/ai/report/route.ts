@@ -163,7 +163,8 @@ function computeMetrics(trades: any[]) {
 function buildReportPrompt(
   period: string,
   metrics: ReturnType<typeof computeMetrics>,
-  periodLabel: string
+  periodLabel: string,
+  traderName = ""
 ) {
   const emotionStr = Object.entries(metrics.emotionBreakdown)
     .sort(([, a], [, b]) => b - a)
@@ -184,7 +185,7 @@ function buildReportPrompt(
     )
     .join("\n  ");
 
-  return `You are an elite Trading Performance Analyst creating a ${periodLabel} Report Card.
+  return `You are a Senior Prop-Desk Performance Partner creating an executive ${periodLabel} Report Card exclusively for ${traderName || "this trader"}.
 
 === PERIOD: ${periodLabel} ===
 Total Trades: ${metrics.total}
@@ -226,7 +227,7 @@ Create a comprehensive, honest, and motivational ${periodLabel} report card. Fol
 
 8. **Motivational Close**: If they are losing but disciplined, tell them "losses in discipline are the tuition fee of mastery — the market owes you nothing today, but your edge will compound." If they are winning, warn against overconfidence. Be real, be a mentor, be someone who has been there.
 
-TONE: Direct, brotherly, grounded. Like a senior trader at a prop desk who genuinely cares. No generic motivational fluff — use their ACTUAL data (instruments, SL hits, rule breaks) in your response. If they are in a losing streak but following rules, CELEBRATE that discipline. That is the hardest thing in trading.
+TONE: Calm, incisive, authoritative—like a seasoned prop-desk partner mentoring one trader privately. Zero generic motivational fluff. Reference their ACTUAL instruments, SL discipline, and rule breaks directly. If they took losses while obeying rules, explicitly reinforce that disciplined execution; if they broke rules on winning trades, call out the hazard immediately.
 
 Write in clean paragraphs, not excessive markdown. Keep it natural and easy to read. Around 400-600 words total.`;
 }
@@ -260,19 +261,26 @@ export async function POST(req: Request) {
 
     const { start, end } = getDateRange(period);
 
-    const trades = await prisma.trade.findMany({
-      where: {
-        userId: session.user.id,
-        date: { gte: start, lte: end },
-      },
-      include: {
-        emotions: true,
-        mistakes: true,
-        strategy: { select: { name: true } },
-      },
-      orderBy: { date: "asc" },
-    });
+    const [userProfile, trades] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: session.user.id },
+        select: { name: true },
+      }),
+      prisma.trade.findMany({
+        where: {
+          userId: session.user.id,
+          date: { gte: start, lte: end },
+        },
+        include: {
+          emotions: true,
+          mistakes: true,
+          strategy: { select: { name: true } },
+        },
+        orderBy: { date: "asc" },
+      }),
+    ]);
 
+    const traderFirstName = (userProfile?.name || "").trim().split(/\s+/)[0] || "";
     const metrics = computeMetrics(trades);
 
     const periodLabels: Record<string, string> = {
@@ -293,7 +301,7 @@ export async function POST(req: Request) {
       });
     }
 
-    const reportPrompt = buildReportPrompt(period, metrics, periodLabel);
+    const reportPrompt = buildReportPrompt(period, metrics, periodLabel, traderFirstName);
     const messages = [
       {
         role: "user" as const,
@@ -306,7 +314,7 @@ export async function POST(req: Request) {
 
     if (hasGeminiKey()) {
       try {
-        aiResponse = await callGemini(messages, reportPrompt);
+        aiResponse = await callGemini(messages, reportPrompt, undefined, undefined, 0.4);
       } catch (err: any) {
         errors.push(`Gemini: ${err.message}`);
       }
@@ -314,7 +322,7 @@ export async function POST(req: Request) {
 
     if (!aiResponse && hasNvidiaKey()) {
       try {
-        aiResponse = await callNvidiaNIM(messages, reportPrompt);
+        aiResponse = await callNvidiaNIM(messages, reportPrompt, undefined, undefined, 0.4);
       } catch (err: any) {
         errors.push(`NVIDIA: ${err.message}`);
       }

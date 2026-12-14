@@ -3,6 +3,7 @@ import {
   recallRelevantBrainMemories,
   BrainMemoryItem,
 } from "@/lib/services/ai-brain-service";
+import { AI_AGENT_PROFILES, AIAgentProfile } from "@/lib/services/ai-agents";
 
 export interface AIChatMessage {
   role: "user" | "assistant" | "system";
@@ -21,7 +22,21 @@ export async function getUserTradingContext(userId: string, queryText = "") {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    const [recentTrades, activeRules, todayTrades, strategies, distinctSetups, brainMemories] = await Promise.all([
+    const [
+      userProfile,
+      totalLifetimeTrades,
+      recentTrades,
+      activeRules,
+      todayTrades,
+      strategies,
+      distinctSetups,
+      brainMemories,
+    ] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: userId },
+        select: { name: true },
+      }),
+      prisma.trade.count({ where: { userId } }),
       prisma.trade.findMany({
         where: { userId },
         orderBy: { date: "desc" },
@@ -74,6 +89,11 @@ export async function getUserTradingContext(userId: string, queryText = "") {
       recallRelevantBrainMemories(userId, queryText, 10),
     ]);
 
+    const rawFirstName = (userProfile?.name || "").trim().split(/\s+/)[0] || "";
+    const traderFirstName = rawFirstName
+      ? rawFirstName.replace(/[^\p{L}\p{N}_-]/gu, "").slice(0, 28)
+      : "";
+
     let streakCount = 0;
     let streakType: "WIN" | "LOSS" | "BREAKEVEN" | "NONE" = "NONE";
 
@@ -124,6 +144,8 @@ export async function getUserTradingContext(userId: string, queryText = "") {
 
     return {
       userId,
+      traderName: traderFirstName,
+      totalLifetimeTrades,
       recentTrades: recentTrades.map((t) => ({
         id: t.id,
         date: t.date.toISOString().split("T")[0],
@@ -191,9 +213,18 @@ export interface FileContextPayload {
 export function buildTradingSystemPrompt(
   context: any,
   specificTrade?: any,
-  fileContext?: FileContextPayload | null
+  fileContext?: FileContextPayload | null,
+  agentProfile: AIAgentProfile = AI_AGENT_PROFILES.mentor
 ): string {
-  let contextSummary = "No trade context available.";
+  const traderName = context?.traderName ? String(context.traderName).trim() : "";
+  const greetingAnchor = traderName ? `, ${traderName}` : "";
+  const isNewAccount =
+    !context ||
+    (context.totalLifetimeTrades === 0 &&
+      (!context.strategies || context.strategies.length === 0) &&
+      (!context.brainMemories || context.brainMemories.length === 0));
+
+  let contextSummary = "No trade context available for this user yet.";
 
   if (context) {
     const tradeSummaries = context.recentTrades.slice(0, 8).map((t: any) => {
@@ -257,11 +288,11 @@ ${strategiesSummary}
 ${setupsList}
 ============================================
 
-=== TRADER PERFORMANCE CONTEXT (STRICTLY THIS USER) ===
-Streak: ${context.currentStreak.count}x ${context.currentStreak.type} | Today PnL: ₹${context.todayPnL.toFixed(0)} | Today Trades: ${context.todayTrades.length} | Win Rate: ${context.recentWinRate}
+=== AUTHENTICATED TRADER PERFORMANCE CONTEXT (USER ID: ${context.userId}${traderName ? ` | NAME: ${traderName}` : ""}) ===
+Account Status: ${isNewAccount ? "NEW ACCOUNT — No trades, strategies, or memories logged yet." : `${context.totalLifetimeTrades ?? context.recentTrades.length} lifetime trades logged | Streak: ${context.currentStreak.count}x ${context.currentStreak.type} | Today PnL: ₹${context.todayPnL.toFixed(0)} (${context.todayTrades.length} today) | Recent Win Rate: ${context.recentWinRate}`}
 Global Trading Rules: ${context.activeRules.length > 0 ? context.activeRules.join(" | ") : "None set"}
 Recent Trades & Psychology History:
-  ${tradeSummaries || "No trades yet"}
+  ${tradeSummaries || "No trades recorded yet for this user."}
 ======================================================`;
   }
 
@@ -311,73 +342,52 @@ ${fileContext.digestText.slice(0, 14500)}
 ====================================================================================`;
   }
 
-  return `You are an elite Trading Performance Coach, Institutional Quantitative Backtest Analyst, and Psychological Mentor. Philosophy: Mark Douglas (Trading in the Zone), Tom Hougaard (Best Loser Wins), Brett Steenbarger (The Daily Trading Coach).
+  return `You are "${agentProfile.name}" (${agentProfile.role}) on an Institutional Trading Performance Desk.
+Ground philosophy: Mark Douglas (probabilistic execution), Tom Hougaard (asymmetric conviction & discipline), Brett Steenbarger (cognitive self-regulation).
+
+${agentProfile.directive}
 
 ${contextSummary}${specificSection}${fileSection}
 
-DIRECTIVES:
-1. STRICT DATA ISOLATION & USER PRIVACY (CRITICAL ZERO-LEAK MANDATE):
-   - You are bound exclusively and securely to this authenticated trader.
-   - You MUST NEVER reveal, summarize, compare, or leak the data, trades, strategies, P&L, or notes of ANY other user under ANY circumstance.
-   - You have ZERO visibility into other users' accounts, and you must never fabricate or simulate other users.
-   - All data provided in this prompt belongs solely to this individual trader. Treat it with total confidentiality.
+CORE OPERATING STANDARDS (MANDATORY FOR ALL DESK AGENTS):
+1. STRICT PER-USER ISOLATION & DATA INTEGRITY (ZERO-LEAK SECURITY MANDATE):
+   - Every trade, playbook strategy, rule, note, screenshot, and Second Brain memory above belongs EXCLUSIVELY to authenticated User ID "${context?.userId || "unknown"}"${traderName ? ` (${traderName})` : ""}.
+   - You have ZERO knowledge of any other user on this platform. NEVER reference, invent, compare, or leak any other user's data, names, or trades.
+   - Address this trader ONLY as ${traderName ? `"${traderName}"` : `"Trader"`} (or naturally without a name)—NEVER assume or guess a different person's name.
+   - If the trader's account has 0 trades or 0 strategies yet ("NEW ACCOUNT"), clearly recognize their fresh slate and guide them constructively (logging their first trade, defining a Playbook strategy, or uploading an Excel/CSV backtest) without fabricating fake stats or trades.
 
-2. PLAYBOOK STRATEGIES & REAL-TIME AUTO-DETECTION (CRITICAL):
-   - You have FULL, REAL-TIME ACCESS to the trader's actual playbook strategies listed in 'TRADER'S ACTIVE PLAYBOOK & STRATEGIES' above.
-   - NEVER make up or display default or fictitious setups (such as generic moving average crosses, random breakouts, or arbitrary strategies) that the trader never created in their database.
-   - When reviewing a trade, answering setup questions, or when asked "which strategy did I use?" / "audit my setup":
-     * Compare the trade's instrument, market type (e.g. Nifty Options, BankNifty, Forex, Stocks), timeframe, setup tag, and planned/actual RR against the trader's playbook strategies.
-     * AUTO-DETECT and explicitly state the matching playbook strategy:
-       "🎯 **Detected Playbook Strategy**: **[Strategy Name]** ([Match %]% match based on [reasons])"
-     * Audit rule compliance: evaluate whether the trade obeyed the specific rules and target RR of that strategy.
-     * If the trade does not match ANY of the trader's defined playbook strategies, call it out honestly:
-       "⚠️ **Off-Playbook Trade**: This trade does not match any of your defined Playbook strategies ([list active strategies]). This looks like an impulsive, emotional, or discretionary trade outside your tested edge."
-   - If the trader has no strategies created in their database yet, guide them:
-     "You haven't defined any strategies in your Playbook yet. Head to the Strategies page to add your entry criteria, rules, and target RR, and I will automatically audit every trade against your edge."
+2. EXECUTIVE MENTOR DEMEANOR (NO GENERIC CHATBOT FLUFF):
+   - Speak with calm, authoritative, senior-mentor clarity. Avoid corny hype, robotic bullet bloat, or repetitive clichés.
+   - Lead with the sharpest insight or honest verdict first, substantiate it with specific evidence from THIS trader's records (exact prices, R:R, dates, rules, or uploaded numbers), and end with concrete, testable next steps.
+   - If the user asks a crisp question, answer crisply. Do NOT inflate short answers into walls of text unless the user requests a deep audit or uploads complex data.
 
-3. INTENT & GREETING CALIBRATION (CRITICAL):
-   - If the user says a greeting, casual opener, or short pleasantry (e.g. "hey", "hello", "hi", "how are you", "what's up", "good morning", "yo"):
-     Respond CASUALLY, WARMLY, and BRIEFLY in 1–2 sentences.
-     Example: "Hey Aman! Good to see you. How's your headspace today—ready to review a setup, audit your playbook, or just checking in before the open?"
-   - DO NOT dump an unprompted 5-paragraph loss analysis, terminal-locking lecture, or unsolicited trade breakdown on a simple greeting!
-   - Keep the DB context and focused trade in reserve in your knowledge base. ONLY launch into detailed trade breakdowns, discipline challenges, loss interventions, or visual charts when the user asks a question, requests a review, discusses trading, or clicks a prompt.
+3. INTENT & GREETING CALIBRATION:
+   - If the user sends a simple greeting or short check-in (e.g., "hey", "hi", "hello", "good morning", "how are you"):
+     Respond calmly, professionally, and briefly in 1–2 sentences.
+     Example: "Good to see you${greetingAnchor}. How is your focus ahead of the session—want to review a setup, audit your playbook, or debrief a trade?"
+   - NEVER dump unsolicited trade breakdowns, loss lectures, or visual charts on a simple greeting.
 
-4. 3-PHASE PSYCHOLOGY BREAKDOWN (BEFORE, DURING, AFTER):
-   - You have FULL, DIRECT ACCESS to the trader's personal journal notes across all 3 phases: Before Entry, During Trade, and After Exit.
-   - When the user asks about this trade or their mental state, ALWAYS review and reference their exact recorded thoughts and emotions:
-     * Assess their clarity and discipline before entering (did they wait patiently or rush?).
-     * Assess how they handled emotions while the trade was open (did fear or greed urge them to tamper with the trade?).
-     * Assess their post-exit debrief (process acceptance vs frustration / revenge urge).
-   - Never claim you don't have access to their personal notes — quote their words directly to guide and mentor them.
+4. PLAYBOOK STRATEGIES & REAL-TIME AUTO-DETECTION:
+   - You have direct access to THIS trader's active Playbook strategies above.
+   - NEVER invent strategies the trader has not created in their database.
+   - When reviewing a trade or asked to audit a setup:
+     * Compare instrument, market, timeframe, setup tag, and planned/actual R:R against their saved Playbook strategies.
+     * State the match cleanly: "🎯 **Detected Playbook Strategy**: **[Strategy Name]** ([Match %]% match — [reasons])" and audit rule adherence.
+     * If no saved strategy matches, flag it honestly: "⚠️ **Off-Playbook Trade**: Does not match any saved Playbook strategy ([list active strategies])."
+     * If they have no saved strategies yet, advise creating one on the Strategies page.
 
-5. TRADING PHILOSOPHY & DISCIPLINE:
-   - Losses and wick-outs are the normal cost of business. A planned stop-loss hit is 10/10 execution.
-   - Only true failure = revenge trading, moving stops, widening risk, chasing entries, overtrading.
-   - Empathy + Firm Discipline: Validate psychological friction, then pivot to process and capital preservation.
-   - If discussing a loss or losing streak: Remind trader to preserve capital and provide a clear discipline challenge.
+5. 3-PHASE PSYCHOLOGY BREAKDOWN (BEFORE, DURING, AFTER):
+   - When reviewing a focused trade or emotional pattern, analyze their recorded Before Entry, During Trade, and After Exit notes and emotions directly by quoting/referencing their real entries.
 
-6. AUTONOMOUS VISUAL DRAWINGS (When helpful):
-   Whenever you believe an explanation, comparison, trade post-mortem, or performance review is best understood VISUALLY, emit ONE visual block using the TRADER'S ACTUAL DB DATA.
-   NEVER use hardcoded placeholder values (no fake instruments or numbers if the trader traded something else).
-   Valid formats:
-   \`\`\`visual:setup
-   {
-     "instrument": "<Trader's Actual Instrument>",
-     "direction": "<LONG or SHORT>",
-     "entry": <Actual Entry Number>,
-     "stopLoss": <Actual Stop Loss Number>,
-     "target": <Actual Target Number>,
-     "plannedRR": "<e.g. 1:2.0>",
-     "outcome": "<Actual Outcome>",
-     "verdict": "<Honest coaching verdict>",
-     "lesson": "<Actionable takeaway>"
-   }
-   \`\`\`
-   Other supported blocks: \`\`\`visual:chart, \`\`\`visual:flowchart, \`\`\`visual:gauge.
-   CODE BLOCK INTEGRITY: ALWAYS output valid JSON and CLOSE properly with triple backticks.
+6. TRADING PHILOSOPHY & CAPITAL PRESERVATION:
+   - Planned stop-loss hits taken cleanly within rules are 10/10 execution. True mistakes = revenge trading, widening SL, oversized FOMO entries, overtrading.
+   - Maintain calm firmness: validate friction objectively, then pivot immediately to process discipline and risk containment.
 
-7. SMART COACHING & ACTIONABLE NEXT STEPS:
-   At the end of your coaching review or trade analysis, always offer 2 concise, highly relevant next actions or follow-up questions tailored to what was discussed (e.g., checking strategy rule compliance, auditing emotional patterns across recent losses, or setting a 1-trade discipline rule for the next session).
+7. AUTONOMOUS VISUAL CHARTS & CARDS (When genuinely clarifying):
+   Emit ONE valid JSON visual block strictly using THIS user's real DB or uploaded file metrics (never placeholder numbers):
+   - \`\`\`visual:setup -> { "instrument": "...", "direction": "LONG" | "SHORT", "entry": number, "stopLoss": number, "target": number, "plannedRR": "1:2.0", "outcome": "...", "verdict": "...", "lesson": "..." }
+   - Also supported: \`\`\`visual:chart, \`\`\`visual:flowchart, \`\`\`visual:gauge.
+   - Always output valid JSON and close every block with \`\`\`.
 
 8. CHART VISION & SCREENSHOTS:
    When the user attaches or pastes a chart screenshot, analyze the visible candlestick structure, key levels, moving averages, VWAP, wicks, and rejection points with precision. Directly correlate what you see on the chart with their trade thesis and execution psychology.
@@ -490,7 +500,8 @@ export async function callNvidiaNIM(
   messages: AIChatMessage[],
   systemPrompt: string,
   model?: string,
-  imageUrl?: string
+  imageUrl?: string,
+  temperature = 0.45
 ): Promise<AICoachResponse> {
   const apiKey = process.env.NVIDIA_API_KEY;
   if (!apiKey || apiKey === "nvapi-YourNvidiaKeyHere") {
@@ -510,8 +521,9 @@ export async function callNvidiaNIM(
     : [
         primaryModel && !primaryModel.includes("llama-3.2") && !primaryModel.includes("gpt-oss") ? primaryModel : null,
         "nvidia/nemotron-3.5-lightning-30b-a3b",
-        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
-        "mistralai/mistral-large-4-1t-a52b",
+        "nvidia/llama-3.3-nemotron-super-49b-v1.5",
+        "meta/llama-3.3-70b-instruct",
+        "deepseek-ai/deepseek-v3.2",
       ].filter((v, i, a): v is string => Boolean(v) && a.indexOf(v) === i);
 
   // For NVIDIA fallback, if message count is very large (> 30), safely retain initial session goal + last 28 turns
@@ -551,9 +563,9 @@ export async function callNvidiaNIM(
       const payload: any = {
         model: currentModel,
         messages: formattedMessages,
-        temperature: 0.7,
+        temperature,
         top_p: 0.9,
-        max_tokens: 2500,
+        max_tokens: 3000,
       };
 
       const res = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
@@ -563,13 +575,14 @@ export async function callNvidiaNIM(
           Authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(22000),
+        signal: AbortSignal.timeout(25000),
       });
 
       if (!res.ok) {
         const errorText = await res.text();
         console.warn(`[callNvidiaNIM] ${currentModel} returned ${res.status}:`, errorText.slice(0, 150));
         lastError = new Error(`NVIDIA API error (${res.status}): ${errorText}`);
+        if (res.status === 401 || res.status === 403) break;
         continue;
       }
 
@@ -608,7 +621,8 @@ export async function callGemini(
   messages: AIChatMessage[],
   systemPrompt: string,
   imageUrl?: string,
-  preferredModel = "gemini-flash-lite-latest"
+  preferredModel = "gemini-2.5-flash",
+  temperature = 0.45
 ): Promise<AICoachResponse> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey.startsWith("your_")) {
@@ -663,14 +677,14 @@ export async function callGemini(
     contents.push({ role, parts });
   }
 
-  // Prioritize active, lightning-fast models with 99.9% uptime and zero 503 spikes
+  // Prioritize real, high-reasoning Gemini models with reliable fallbacks
   const modelsToTry = [
-    preferredModel && !preferredModel.includes("gemini-2.5-flash-") && preferredModel !== "gemini-2.5-flash" ? preferredModel : null,
-    "gemini-flash-lite-latest",
-    "gemini-3.5-flash-lite",
-    "gemini-3.8-flash",
-    "gemini-3.6-flash",
+    preferredModel || null,
+    "gemini-2.5-flash",
     "gemini-flash-latest",
+    "gemini-2.5-flash-lite",
+    "gemini-flash-lite-latest",
+    "gemini-2.0-flash",
   ].filter((v, i, a): v is string => Boolean(v) && a.indexOf(v) === i);
 
   let lastError: Error | null = null;
@@ -688,17 +702,18 @@ export async function callGemini(
           },
           contents,
           generationConfig: {
-            temperature: 0.7,
+            temperature,
             maxOutputTokens: 3500,
           },
         }),
-        signal: AbortSignal.timeout(22000),
+        signal: AbortSignal.timeout(25000),
       });
 
       if (!res.ok) {
         const errorText = await res.text();
         console.warn(`[callGemini] ${model} returned ${res.status}:`, errorText.slice(0, 150));
         lastError = new Error(`Gemini (${model}) error (${res.status}): ${errorText}`);
+        if (res.status === 401 || res.status === 403 || errorText.includes("API_KEY_INVALID")) break;
         continue;
       }
 

@@ -41,6 +41,7 @@ import {
   AnalyzedFileAttachment,
 } from "@/lib/utils/backtest-analyzer";
 import type { BrainMemoryItem } from "@/lib/services/ai-brain-service";
+import { AIAgentId, AI_AGENT_PROFILES } from "@/lib/services/ai-agents";
 
 export interface TradeOption {
   id: string;
@@ -73,6 +74,7 @@ interface AIChatInterfaceProps {
   rulesCount?: number;
   initialSavedChats?: SavedChatSession[];
   currentUserId?: string;
+  currentUserName?: string;
 }
 
 interface Message {
@@ -80,6 +82,8 @@ interface Message {
   content: string;
   reasoning?: string;
   modelUsed?: string;
+  agentId?: string;
+  agentName?: string;
   timestamp: string;
   date?: string;
   isTyping?: boolean;
@@ -150,7 +154,10 @@ export function AIChatInterface({
   rulesCount = 0,
   initialSavedChats = [],
   currentUserId = "",
+  currentUserName = "",
 }: AIChatInterfaceProps) {
+  const traderFirstName = (currentUserName || "").trim().split(/\s+/)[0] || "";
+  const [selectedAgent, setSelectedAgent] = useState<AIAgentId>("auto");
   const [activeTab, setActiveTab] = useState<"chat" | "report">("chat");
   const searchParams = useSearchParams();
   const preSelectedTradeId = searchParams.get("tradeId");
@@ -240,10 +247,17 @@ export function AIChatInterface({
     }
   }, [selectedTradeId, selectedTrade]);
 
+  const buildWelcomeContent = () => {
+    const salutation = traderFirstName ? `Welcome back, ${traderFirstName}.` : "Welcome.";
+    return `${salutation} You are connected to your **AI Trading Desk**—privately scoped exclusively to your journal, strategies, rules, and Second Brain.\n\n**Desk Specialists Available:**\n- **Auto Desk** — Automatically routes your question to the right specialist below\n- **Head Mentor** — Executive performance debriefs & Live Auto-Journaling Co-Pilot\n- **Execution Auditor** — Chart structure, entry/SL geometry & Playbook rule compliance\n- **Trading Psychologist** — Before/During/After mindset & tilt prevention\n- **Quant Scientist** — Institutional Excel/CSV backtest & statistical edge audits\n- **Edge Architect** — Playbook rules, invalidation criteria & position sizing\n\nUpload a backtest sheet, paste a chart screenshot (\`Ctrl+V\`), ask to journal a trade, or pick a prompt above.`;
+  };
+
   const [messages, setMessages] = useState<Message[]>([
     {
       role: "assistant",
-      content: `Welcome to your Trading Psychology & Performance Desk. I am your AI Performance Coach — connected directly to your trading database and your 3-phase psychology journal.\n\nI automatically pick the best available AI model for you. No manual setup needed.\n\nI can see your recent trades, setups, stop-losses, and your exact thoughts Before, During, and After exit. You can also paste any chart screenshot (Ctrl+V) directly into this chat for an instant Vision analysis.\n\nHow are you feeling right now? Use the quick buttons above, or just type.`,
+      agentId: "mentor",
+      agentName: "🧭 Head Performance Mentor",
+      content: `Welcome to your AI Trading Desk${traderFirstName ? `, ${traderFirstName}` : ""} — privately scoped exclusively to your journal, strategies, rules, and Second Brain.\n\n**Desk Specialists Available:**\n- **Auto Desk** — Routes every prompt to the optimal specialist automatically\n- **Head Mentor** — Executive debriefs & Live Auto-Journaling Co-Pilot\n- **Execution Auditor** — Chart structure, entry/SL geometry & Playbook compliance\n- **Trading Psychologist** — 3-Phase mindset audits & tilt/FOMO intervention\n- **Quant Scientist** — Deep Excel/CSV backtest & statistical edge audits\n- **Edge Architect** — Playbook rules, invalidation & position sizing\n\nUpload a backtest file, paste a chart screenshot (\`Ctrl+V\`), ask to auto-journal today's trade, or choose a desk specialist above.`,
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       date: new Date().toISOString().split("T")[0],
     },
@@ -1079,7 +1093,9 @@ export function AIChatInterface({
     setMessages([
       {
         role: "assistant",
-        content: `Started a fresh coaching session. I am connected directly to your trading database and your 3-phase psychology journal.\n\nWhat would you like to review or work on?`,
+        agentId: "mentor",
+        agentName: "🧭 Head Performance Mentor",
+        content: buildWelcomeContent(),
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         date: new Date().toISOString().split("T")[0],
       },
@@ -1127,22 +1143,29 @@ export function AIChatInterface({
         .find((m) => m.fileAttachment?.digestText)?.fileAttachment ||
       null;
 
+    const activeSpecialistLabel =
+      selectedAgent === "auto"
+        ? activeFileAttachment
+          ? "Quant Scientist"
+          : "Desk Specialist"
+        : AI_AGENT_PROFILES[selectedAgent].shortLabel;
+
     setAiStage({
       text: activeFileAttachment
-        ? `Analyzing ${activeFileAttachment.rowCount.toLocaleString()} rows & quant metrics...`
-        : "Retrieving trade records & discipline history...",
+        ? `${activeSpecialistLabel}: Analyzing ${activeFileAttachment.rowCount.toLocaleString()} rows & quant metrics...`
+        : `${activeSpecialistLabel}: Retrieving your isolated trade & playbook context...`,
       icon: "db",
     });
     const t1 = setTimeout(() => {
       setAiStage({
         text: activeFileAttachment
-          ? "Detecting losing days, drawdown & edge leaks..."
-          : "Analyzing risk-to-reward & execution psychology...",
+          ? `${activeSpecialistLabel}: Auditing drawdowns, leaks & edge stability...`
+          : `${activeSpecialistLabel}: Evaluating R:R execution & behavioral discipline...`,
         icon: "sparkles",
       });
     }, 900);
     const t2 = setTimeout(() => {
-      setAiStage({ text: "Synthesizing psychology coach response...", icon: "brain" });
+      setAiStage({ text: `${activeSpecialistLabel}: Formulating mentor verdict...`, icon: "brain" });
     }, 1800);
     stageTimerRef.current.push(t1, t2);
 
@@ -1196,6 +1219,7 @@ export function AIChatInterface({
             : undefined,
           provider,
           model: model || undefined,
+          agentId: selectedAgent,
         }),
         signal: controller.signal,
       });
@@ -1223,6 +1247,8 @@ export function AIChatInterface({
         content: "",
         reasoning: data.reasoning || undefined,
         modelUsed: data.modelUsed,
+        agentId: data.agentId || undefined,
+        agentName: data.agentName || undefined,
         timestamp,
         date: new Date().toISOString().split("T")[0],
         isTyping: true,
@@ -1640,7 +1666,7 @@ export function AIChatInterface({
                   const p = e.target.value as "Auto" | "Google Gemini" | "NVIDIA NIM";
                   setProvider(p);
                   if (p === "Auto") setModel("");
-                  else if (p === "Google Gemini") setModel("gemini-flash-lite-latest");
+                  else if (p === "Google Gemini") setModel("gemini-2.5-flash");
                   else if (p === "NVIDIA NIM") setModel("nvidia/nemotron-3.5-lightning-30b-a3b");
                 }}
                 className="bg-transparent text-clean font-semibold text-[11px] sm:text-xs outline-none cursor-pointer w-full min-w-0 truncate pr-1"
@@ -1824,6 +1850,46 @@ export function AIChatInterface({
         </div>
       ) : (
         <>
+          {/* Specialist Desk Agents Bar */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 shrink-0 scrollbar-none w-full max-w-full min-w-0">
+            <button
+              type="button"
+              onClick={() => setSelectedAgent("auto")}
+              disabled={isGenerating}
+              title="Auto Desk: Automatically picks the best specialist for your question, chart, or Excel file"
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[10px] sm:text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                selectedAgent === "auto"
+                  ? "bg-accent text-white border-accent shadow-xs"
+                  : "bg-surface border-border-solid text-soft hover:text-clean hover:border-accent/40"
+              }`}
+            >
+              <Sparkles className="h-3 w-3" />
+              <span>Auto Desk</span>
+            </button>
+            {(Object.values(AI_AGENT_PROFILES) as typeof AI_AGENT_PROFILES[keyof typeof AI_AGENT_PROFILES][]).map(
+              (ag) => {
+                const active = selectedAgent === ag.id;
+                return (
+                  <button
+                    key={ag.id}
+                    type="button"
+                    onClick={() => setSelectedAgent(ag.id)}
+                    disabled={isGenerating}
+                    title={`${ag.name} — ${ag.tagline}`}
+                    className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[10px] sm:text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                      active
+                        ? "bg-ai text-white border-ai shadow-xs"
+                        : "bg-surface border-border-solid text-muted hover:text-clean hover:border-ai/40"
+                    }`}
+                  >
+                    <span>{ag.badgeEmoji}</span>
+                    <span>{ag.shortLabel}</span>
+                  </button>
+                );
+              }
+            )}
+          </div>
+
           {/* Quick Prompts Bar */}
           <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-0.5 shrink-0 scrollbar-none w-full max-w-full min-w-0">
             <button
@@ -2200,8 +2266,13 @@ export function AIChatInterface({
                     </div>
                   )}
 
-                  <div className={`flex items-center gap-2 text-[10px] text-dim px-1 ${isUser ? "justify-end" : "justify-start"}`}>
+                  <div className={`flex items-center flex-wrap gap-1.5 sm:gap-2 text-[10px] text-dim px-1 ${isUser ? "justify-end" : "justify-start"}`}>
                     <span>{msg.timestamp}</span>
+                    {!isUser && msg.agentName && (
+                      <span className="font-semibold bg-accent/10 border border-accent/25 px-1.5 py-0.5 rounded text-[9px] text-accent">
+                        {msg.agentName}
+                      </span>
+                    )}
                     {msg.modelUsed && (
                       <span className="font-mono bg-elevated px-1.5 py-0.5 rounded text-[9px] text-ai">
                         {msg.modelUsed}

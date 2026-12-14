@@ -254,7 +254,8 @@ export async function syncSavedChatsToBrain(userId: string): Promise<number> {
           m?.role === "assistant" &&
           typeof m?.content === "string" &&
           !m.content.startsWith("💡") &&
-          !m.content.startsWith("Welcome to your Trading Psychology")
+          !m.content.startsWith("Welcome to your Trading Psychology") &&
+          !m.content.startsWith("Welcome to your AI Trading Desk")
       );
 
       if (userTurns.length >= 2 && assistantTurns.length >= 1) {
