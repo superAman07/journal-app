@@ -445,21 +445,22 @@ export function AnalyticsView({
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border-solid pb-4">
-        <div>
+    <div className="space-y-6 w-full max-w-full min-w-0 overflow-x-hidden">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border-solid pb-4 min-w-0">
+        <div className="min-w-0">
           <h1 className="text-xl sm:text-2xl font-bold text-clean flex items-center gap-2">
-            <BarChart3 className="h-5 w-5 text-accent" /> Performance & Intelligence Hub
+            <BarChart3 className="h-5 w-5 text-accent shrink-0" />
+            <span className="truncate">Performance &amp; Intelligence Hub</span>
           </h1>
           <p className="text-xs text-muted mt-0.5">
             Quantitative execution stats, trading fingerprint, equity curve, and discipline reviews.
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-surface border border-border-solid rounded-xl shrink-0 self-start sm:self-auto">
+        <div className="flex items-center gap-1 p-1 bg-surface border border-border-solid rounded-xl w-full sm:w-auto max-w-full overflow-x-auto no-scrollbar self-start sm:self-auto">
           <button
             onClick={() => setActiveTab("overview")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === "overview"
                 ? "bg-accent text-white shadow-sm"
                 : "text-muted hover:text-clean"
@@ -469,7 +470,7 @@ export function AnalyticsView({
           </button>
           <button
             onClick={() => setActiveTab("dna")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === "dna"
                 ? "bg-accent text-white shadow-sm"
                 : "text-muted hover:text-clean"
@@ -479,7 +480,7 @@ export function AnalyticsView({
           </button>
           <button
             onClick={() => setActiveTab("audits")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === "audits"
                 ? "bg-accent text-white shadow-sm"
                 : "text-muted hover:text-clean"
@@ -491,20 +492,20 @@ export function AnalyticsView({
       </div>
 
       {activeTab === "overview" && (
-        <div className="space-y-6 animate-in fade-in-50 duration-200">
-          <div className="card p-3 sm:p-4 rounded-2xl border border-border-solid bg-card shadow-sm flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1.5 text-xs text-muted font-semibold mr-1">
+        <div className="space-y-6 animate-in fade-in-50 duration-200 min-w-0">
+          <div className="card p-3 sm:p-4 rounded-2xl border border-border-solid bg-card shadow-sm flex flex-wrap items-center justify-between gap-3 w-full max-w-full min-w-0 overflow-hidden">
+            <div className="flex flex-wrap items-center gap-2 min-w-0 w-full sm:w-auto">
+              <div className="flex items-center gap-1.5 text-xs text-muted font-semibold mr-1 shrink-0">
                 <Filter className="h-3.5 w-3.5 text-accent" />
                 <span>Filters:</span>
               </div>
 
-              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar max-w-full min-w-0">
                 {markets.map((m) => (
                   <button
                     key={m}
                     onClick={() => setSelectedMarket(m)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
                       selectedMarket === m
                         ? "bg-accent text-white shadow-sm"
                         : "bg-surface text-muted hover:bg-elevated hover:text-clean border border-border-solid/40"
@@ -517,7 +518,7 @@ export function AnalyticsView({
 
               <div className="h-4 w-px bg-border-solid hidden sm:block mx-1" />
 
-              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar max-w-full min-w-0">
                 {sessions.map((s) => (
                   <button
                     key={s}

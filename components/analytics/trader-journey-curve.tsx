@@ -459,7 +459,7 @@ export function TraderJourneyCurve({
   const hasSignificantRuleLeak = journey.ruleBreakCount > 0 && disciplineGap > 0;
 
   return (
-    <div className="card p-4 sm:p-5 rounded-2xl border border-border-solid bg-card shadow-sm space-y-3.5">
+    <div className="card p-3.5 sm:p-5 rounded-2xl border border-border-solid bg-card shadow-sm space-y-3.5 w-full max-w-full min-w-0 overflow-hidden">
       {/* Header Row */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="space-y-1">

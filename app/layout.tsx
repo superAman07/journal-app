@@ -36,16 +36,16 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={inter.variable} suppressHydrationWarning data-scroll-behavior="smooth">
-      <body className="min-h-screen flex">
+      <body className="min-h-screen flex overflow-x-hidden">
         <Providers>
           {/* Desktop Sidebar */}
           <Sidebar />
 
           {/* Main Content Area */}
-          <div className="flex-1 flex flex-col min-w-0 min-h-screen">
+          <div className="flex-1 flex flex-col min-w-0 max-w-full min-h-screen overflow-x-hidden">
             <Header />
-            <main className="flex-1 px-2.5 py-2.5 sm:px-4 sm:py-5 md:px-6 md:py-6 lg:px-8 lg:py-8 overflow-y-auto has-bottom-nav lg:pb-8">
-              <div className="max-w-6xl mx-auto w-full page-enter">
+            <main className="flex-1 px-2.5 py-2.5 sm:px-4 sm:py-5 md:px-6 md:py-6 lg:px-8 lg:py-8 overflow-y-auto overflow-x-hidden has-bottom-nav lg:pb-8">
+              <div className="max-w-6xl mx-auto w-full min-w-0 page-enter">
                 {children}
               </div>
             </main>

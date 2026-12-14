@@ -759,7 +759,9 @@ export function TraderGuardrail({ isPipMode = false }: TraderGuardrailProps) {
       ref={cardRef}
       style={stylePos}
       className={`select-none rounded-2xl bg-surface/95 dark:bg-[#0e121d]/95 backdrop-blur-xl border border-border/80 shadow-2xl flex flex-col overflow-hidden text-xs transition-shadow animate-in fade-in zoom-in-95 ${
-        isPipMode ? "w-full h-full" : "w-[340px] sm:w-[370px] max-h-[580px] h-[82vh] sm:h-[580px]"
+        isPipMode
+          ? "w-full h-full"
+          : "w-[calc(100vw-2.25rem)] max-w-[350px] sm:w-[370px] sm:max-w-none max-h-[580px] h-[82vh] sm:h-[580px]"
       }`}
     >
       {/* ── Header ── */}

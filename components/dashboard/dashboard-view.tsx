@@ -182,7 +182,7 @@ export function DashboardView({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 w-full max-w-full min-w-0">
       {/* ── Welcome Header + Compact AI Coach Pill ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -320,9 +320,9 @@ export function DashboardView({
       />
 
       {/* ── Main Content: Trades + DNA ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 min-w-0">
         {/* Recent Trades Section */}
-        <div className="lg:col-span-2 card-top-accent p-4 sm:p-5 space-y-4">
+        <div className="lg:col-span-2 card-top-accent p-4 sm:p-5 space-y-4 min-w-0 overflow-hidden">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-clean flex items-center gap-2">
               <Zap className="h-4 w-4 text-accent" /> Recent Trades
@@ -424,7 +424,7 @@ export function DashboardView({
         </div>
 
         {/* DNA Snapshot Section */}
-        <div className="card-top-accent card-top-accent-purple p-4 sm:p-5 space-y-4 flex flex-col justify-between">
+        <div className="card-top-accent card-top-accent-purple p-4 sm:p-5 space-y-4 flex flex-col justify-between min-w-0 overflow-hidden">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-clean flex items-center gap-2">

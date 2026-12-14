@@ -305,12 +305,12 @@ export default function StrategiesPage() {
       )}
 
       {ranked.length >= 2 && (
-        <div className="card p-4 sm:p-5">
+        <div className="card p-4 sm:p-5 overflow-hidden">
           <h3 className="text-sm font-bold text-clean flex items-center gap-2 mb-3">
             <Sparkles className="h-4 w-4 text-ai" /> Strategy Performance
             Ranking
           </h3>
-          <div className="overflow-x-auto -mx-4 sm:-mx-5">
+          <div className="overflow-x-auto -mx-4 sm:-mx-5 px-4 sm:px-5">
             <table className="w-full text-xs min-w-125">
               <thead>
                 <tr className="text-muted text-left border-b border-border-solid">
