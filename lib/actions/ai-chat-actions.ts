@@ -30,7 +30,9 @@ function sanitizeMessages(messages: any[]): any[] {
         typeof m.timestamp === "string"
           ? m.timestamp
           : new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      date: typeof m.date === "string" ? m.date : new Date().toISOString().split("T")[0],
+      ...(typeof m.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(m.date)
+        ? { date: m.date }
+        : {}),
     };
 
     if (m.modelUsed) sanitized.modelUsed = String(m.modelUsed);

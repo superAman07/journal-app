@@ -379,6 +379,73 @@ export interface DraftScreenshotItem {
   date?: string;
 }
 
+function getLocalDateString(d = new Date()): string {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function buildDateScopedScreenshots(
+  targetDate: string,
+  explicitScreenshots?: VisualTradeDraftProps["screenshots"],
+  sessionScreenshots?: VisualTradeDraftProps["sessionScreenshots"]
+): DraftScreenshotItem[] {
+  const list: DraftScreenshotItem[] = [];
+  const seenUrls = new Set<string>();
+
+  // Identify known non-matching date URLs so older session images cannot slip into explicit props
+  const olderDayUrls = new Set<string>(
+    (sessionScreenshots || [])
+      .filter((s) => s.url && s.date !== targetDate)
+      .map((s) => s.url)
+  );
+
+  // Priority 1: Explicit screenshots matching this exact tradeDate
+  if (explicitScreenshots && Array.isArray(explicitScreenshots)) {
+    explicitScreenshots.forEach((s) => {
+      const u = s.dataUrl || s.url;
+      if (!u || seenUrls.has(u) || olderDayUrls.has(u)) return;
+      if (s.date && s.date !== targetDate) return;
+      seenUrls.add(u);
+      list.push({
+        url: u,
+        stage: s.stage || "DURING_TRADE",
+        caption: s.caption,
+        date: s.date || targetDate,
+      });
+    });
+  }
+
+  // Priority 2: Strictly filter sessionScreenshots to ONLY images stamped with targetDate
+  if (sessionScreenshots && Array.isArray(sessionScreenshots)) {
+    const matchingDateScreenshots = sessionScreenshots.filter(
+      (s) => Boolean(s.date) && s.date === targetDate
+    );
+
+    matchingDateScreenshots.forEach((s, idx) => {
+      if (s.url && !seenUrls.has(s.url)) {
+        seenUrls.add(s.url);
+        let autoStage = s.stage;
+        if (!autoStage) {
+          if (idx === 0) autoStage = "BEFORE_ENTRY";
+          else if (idx === matchingDateScreenshots.length - 1 && matchingDateScreenshots.length >= 2)
+            autoStage = "AFTER_EXIT";
+          else autoStage = "DURING_TRADE";
+        }
+        list.push({
+          url: s.url,
+          stage: autoStage,
+          caption: s.caption,
+          date: s.date || targetDate,
+        });
+      }
+    });
+  }
+
+  return list.slice(0, 6);
+}
+
 export function AIVisualTradeDraft(props: VisualTradeDraftProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -388,64 +455,20 @@ export function AIVisualTradeDraft(props: VisualTradeDraftProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [previewScreenshotUrl, setPreviewScreenshotUrl] = useState<string | null>(null);
 
-  // Initialize screenshots:
-  // 1. Prioritize explicit screenshots provided by AI in props.screenshots
-  // 2. Strictly filter sessionScreenshots to ONLY include images from THIS trade's date (excludes previous days!)
-  // 3. Cap at average 3-4 images, at most 6 to preserve database storage!
-  const [screenshots, setScreenshots] = useState<DraftScreenshotItem[]>(() => {
-    const list: DraftScreenshotItem[] = [];
-    const seenUrls = new Set<string>();
-    const tradeDate = props.date || new Date().toISOString().split("T")[0];
+  const [tradeDate, setTradeDate] = useState<string>(() =>
+    props.date && /^\d{4}-\d{2}-\d{2}$/.test(props.date)
+      ? props.date
+      : getLocalDateString()
+  );
 
-    // Priority 1: Check if AI provided explicit screenshots with URLs
-    if (props.screenshots && Array.isArray(props.screenshots)) {
-      props.screenshots.forEach((s) => {
-        const u = s.dataUrl || s.url;
-        if (u && !seenUrls.has(u)) {
-          seenUrls.add(u);
-          list.push({
-            url: u,
-            stage: s.stage || "DURING_TRADE",
-            caption: s.caption,
-            date: s.date || tradeDate,
-          });
-        }
-      });
-    }
+  // Strictly scope screenshots ONLY to this trade's target date (never attach older-day charts!)
+  const [screenshots, setScreenshots] = useState<DraftScreenshotItem[]>(() =>
+    buildDateScopedScreenshots(tradeDate, props.screenshots, props.sessionScreenshots)
+  );
 
-    // Priority 2: Filter sessionScreenshots to ONLY include images from THIS trade's date (excludes previous days!)
-    if (props.sessionScreenshots && Array.isArray(props.sessionScreenshots)) {
-      const matchingDateScreenshots = props.sessionScreenshots.filter((s) => {
-        if (!s.date) return true; // untagged fallback
-        return s.date === tradeDate;
-      });
-
-      matchingDateScreenshots.forEach((s, idx) => {
-        if (s.url && !seenUrls.has(s.url)) {
-          seenUrls.add(s.url);
-          // Auto assign logical stages if not set:
-          // 1st image -> BEFORE_ENTRY (Setup / Context)
-          // Middle images -> DURING_TRADE (Execution / Pullback)
-          // Last image -> AFTER_EXIT (Exit / PnL) if >= 2 images
-          let autoStage = s.stage;
-          if (!autoStage) {
-            if (idx === 0) autoStage = "BEFORE_ENTRY";
-            else if (idx === matchingDateScreenshots.length - 1 && matchingDateScreenshots.length >= 2) autoStage = "AFTER_EXIT";
-            else autoStage = "DURING_TRADE";
-          }
-          list.push({
-            url: s.url,
-            stage: autoStage,
-            caption: s.caption,
-            date: s.date || tradeDate,
-          });
-        }
-      });
-    }
-
-    // Enforce storage quota: Average 3-4 images, at most 6 to save database storage
-    return list.slice(0, 6);
-  });
+  const excludedOtherDaysCount = (props.sessionScreenshots || []).filter(
+    (s) => s.date !== tradeDate
+  ).length;
 
   // Editable local state
   const [instrument, setInstrument] = useState(props.instrument || "NIFTY");
@@ -476,7 +499,7 @@ export function AIVisualTradeDraft(props: VisualTradeDraftProps) {
       const draftPayload: AITradeDraftInput = {
         market,
         instrument,
-        date: props.date || new Date().toISOString().split("T")[0],
+        date: tradeDate,
         session: props.session || "Indian / Morning",
         setup,
         bias,
@@ -555,7 +578,7 @@ export function AIVisualTradeDraft(props: VisualTradeDraftProps) {
             <Sparkles className="h-3 w-3 text-ai" /> AI Draft Journal
           </span>
           <span className="text-[11px] font-mono text-dim truncate">
-            {props.date || new Date().toISOString().split("T")[0]} • {props.session || "Live Session"}
+            {tradeDate} • {props.session || "Live Session"}
           </span>
         </div>
 
@@ -621,6 +644,21 @@ export function AIVisualTradeDraft(props: VisualTradeDraftProps) {
       {isEditing ? (
         <div className="p-2.5 rounded-xl bg-card border border-border/40 space-y-2 text-xs">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div>
+              <label className="text-[10px] text-dim font-mono">Trade Date</label>
+              <input
+                type="date"
+                value={tradeDate}
+                onChange={(e) => {
+                  const nextDate = e.target.value || getLocalDateString();
+                  setTradeDate(nextDate);
+                  setScreenshots(
+                    buildDateScopedScreenshots(nextDate, props.screenshots, props.sessionScreenshots)
+                  );
+                }}
+                className="input-field w-full py-1 px-2 text-xs mt-0.5"
+              />
+            </div>
             <div>
               <label className="text-[10px] text-dim font-mono">Instrument</label>
               <input
@@ -772,8 +810,9 @@ export function AIVisualTradeDraft(props: VisualTradeDraftProps) {
           <div className="text-[10px] uppercase font-mono font-bold text-dim tracking-wider flex items-center gap-1.5 flex-wrap">
             <Camera className="h-3 w-3 text-ai" />
             <span>📸 Attached Charts ({screenshots.length}/6 max)</span>
-            <span className="text-[9px] text-muted font-normal lowercase hidden sm:inline">
-              • storage-optimized for {props.date || "today"}
+            <span className="text-[9px] text-muted font-normal lowercase">
+              • only {tradeDate}
+              {excludedOtherDaysCount > 0 ? ` (${excludedOtherDaysCount} past-day excluded)` : ""}
             </span>
           </div>
           {screenshots.length < 6 ? (

@@ -149,6 +149,13 @@ function compressImageBase64(
   });
 }
 
+function getLocalDateStr(d = new Date()): string {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 export function AIChatInterface({
   initialTrades = [],
   rulesCount = 0,
@@ -259,7 +266,7 @@ export function AIChatInterface({
       agentName: "🧭 Head Performance Mentor",
       content: `Welcome to your AI Trading Desk${traderFirstName ? `, ${traderFirstName}` : ""} — privately scoped exclusively to your journal, strategies, rules, and Second Brain.\n\n**Desk Specialists Available:**\n- **Auto Desk** — Routes every prompt to the optimal specialist automatically\n- **Head Mentor** — Executive debriefs & Live Auto-Journaling Co-Pilot\n- **Execution Auditor** — Chart structure, entry/SL geometry & Playbook compliance\n- **Trading Psychologist** — 3-Phase mindset audits & tilt/FOMO intervention\n- **Quant Scientist** — Deep Excel/CSV backtest & statistical edge audits\n- **Edge Architect** — Playbook rules, invalidation & position sizing\n\nUpload a backtest file, paste a chart screenshot (\`Ctrl+V\`), ask to auto-journal today's trade, or choose a desk specialist above.`,
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      date: new Date().toISOString().split("T")[0],
+      date: getLocalDateStr(),
     },
   ]);
 
@@ -270,7 +277,7 @@ export function AIChatInterface({
   );
   const isSaveDisabled = isSaving || !hasUnsavedChanges;
 
-  // Collect all chart screenshots shared during the current coaching conversation
+  // Collect all chart screenshots shared during this chat with their exact message date (never backfill missing dates as today)
   const sessionScreenshots = useMemo(() => {
     return messages
       .filter(
@@ -282,7 +289,10 @@ export function AIChatInterface({
         url: (m.imageUrl || m.screenshotUrl)!,
         stage: idx === 0 ? "BEFORE_ENTRY" : "DURING_TRADE",
         caption: m.content ? m.content.slice(0, 40) : `Chart Screenshot ${idx + 1}`,
-        date: m.date || new Date().toISOString().split("T")[0],
+        date:
+          typeof m.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(m.date)
+            ? m.date
+            : undefined,
       }));
   }, [messages]);
 
@@ -849,7 +859,9 @@ export function AIChatInterface({
             timestamp:
               m.timestamp ||
               new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-            date: m.date || new Date().toISOString().split("T")[0],
+            ...(typeof m.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(m.date)
+              ? { date: m.date }
+              : {}),
           };
         })
       );
@@ -1097,7 +1109,7 @@ export function AIChatInterface({
         agentName: "🧭 Head Performance Mentor",
         content: buildWelcomeContent(),
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-        date: new Date().toISOString().split("T")[0],
+        date: getLocalDateStr(),
       },
     ]);
   };
@@ -1193,12 +1205,49 @@ export function AIChatInterface({
         memoryHistory = [...inception, ...recent];
       }
 
-      const apiMessages = [...memoryHistory, currentUserMsg].map((m) => ({
-        role: m.role,
-        content: m.fileAttachment
-          ? `${m.content}\n[Attached File: ${m.fileAttachment.name}, ${m.fileAttachment.rowCount} rows]`
-          : m.content,
-      }));
+      const todayLocalDate = getLocalDateStr();
+      const allConversationMsgs = [...historyContext, currentUserMsg];
+      let todayScreenshotCount = 0;
+      const pastDateSet = new Set<string>();
+
+      for (const m of allConversationMsgs) {
+        const hasImg = Boolean(
+          (m.imageUrl && m.imageUrl.startsWith("data:image/")) ||
+            (m.screenshotUrl && m.screenshotUrl.startsWith("data:image/"))
+        );
+        if (!hasImg) continue;
+        if (m.date === todayLocalDate) {
+          todayScreenshotCount++;
+        } else {
+          pastDateSet.add(m.date || "untagged earlier date");
+        }
+      }
+
+      const apiMessages = [...memoryHistory, currentUserMsg].map((m) => {
+        const msgDate =
+          typeof m.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(m.date) ? m.date : "";
+        const dateLabel = msgDate
+          ? msgDate === todayLocalDate
+            ? `${msgDate} (TODAY)`
+            : msgDate
+          : "Earlier Date";
+        const timeLabel = m.timestamp ? ` ${m.timestamp}` : "";
+        const hasImg = Boolean(
+          (m.imageUrl && m.imageUrl.startsWith("data:image/")) ||
+            (m.screenshotUrl && m.screenshotUrl.startsWith("data:image/"))
+        );
+        const imgTag = hasImg
+          ? ` | Chart Screenshot Attached (${msgDate || "earlier date"})`
+          : "";
+        const fileTag = m.fileAttachment
+          ? `\n[Attached File: ${m.fileAttachment.name}, ${m.fileAttachment.rowCount} rows]`
+          : "";
+
+        return {
+          role: m.role,
+          content: `[${dateLabel}${timeLabel}${imgTag}]\n${m.content || ""}${fileTag}`,
+        };
+      });
 
       const res = await fetch("/api/ai/chat", {
         method: "POST",
@@ -1220,6 +1269,12 @@ export function AIChatInterface({
           provider,
           model: model || undefined,
           agentId: selectedAgent,
+          clientLocalDate: todayLocalDate,
+          screenshotAudit: {
+            todayDate: todayLocalDate,
+            todayScreenshotCount,
+            pastScreenshotDates: Array.from(pastDateSet),
+          },
         }),
         signal: controller.signal,
       });
@@ -1250,7 +1305,7 @@ export function AIChatInterface({
         agentId: data.agentId || undefined,
         agentName: data.agentName || undefined,
         timestamp,
-        date: new Date().toISOString().split("T")[0],
+        date: getLocalDateStr(),
         isTyping: true,
         capturedMemories:
           Array.isArray(data.capturedMemories) && data.capturedMemories.length > 0
@@ -1340,7 +1395,7 @@ export function AIChatInterface({
           role: "assistant",
           content: `💡 **Quick Note:** ${friendlyMsg}\n\n*Remember: Capital preservation is rule #1. No revenge trade. Tomorrow is a fresh market.*`,
           timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-          date: new Date().toISOString().split("T")[0],
+          date: getLocalDateStr(),
         },
       ]);
     } finally {
@@ -1373,7 +1428,7 @@ export function AIChatInterface({
       imageUrl: attachedImage?.url || undefined,
       fileAttachment: fileToSend,
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      date: new Date().toISOString().split("T")[0],
+      date: getLocalDateStr(),
     };
 
     const currentHistory = [...messages];
@@ -1409,7 +1464,7 @@ export function AIChatInterface({
       imageUrl: preservedImageUrl,
       fileAttachment: preservedFileAttachment,
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      date: new Date().toISOString().split("T")[0],
+      date: getLocalDateStr(),
     };
 
     setMessages([...historyBefore, updatedUserMsg]);
@@ -1499,7 +1554,7 @@ export function AIChatInterface({
   const quickPrompts = [
     {
       label: "📝 Auto-Journal Live Trade",
-      prompt: "Act as my live Trade Journal Co-Pilot: Review what we discussed and any chart screenshots I shared today. Ask me any missing questions needed to complete my Trade Journal (prices, PnL, rules followed, 3-phase mindset), and emit the interactive Draft Journal Card for my confirmation.",
+      prompt: `Act as my live Trade Journal Co-Pilot for TODAY (${getLocalDateStr()}): Review ONLY today's discussion and charts shared today (${getLocalDateStr()}), ignoring older days in this chat. Ask me any missing questions needed to complete today's Trade Journal (prices, PnL, rules followed, 3-phase mindset), and emit the interactive Draft Journal Card dated ${getLocalDateStr()} for my confirmation.`,
     },
     {
       label: "🎯 Auto-Detect Strategy Match",

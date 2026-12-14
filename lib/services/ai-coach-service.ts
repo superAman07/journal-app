@@ -210,12 +210,25 @@ export interface FileContextPayload {
   digestText: string;
 }
 
+export interface TemporalSessionAudit {
+  todayDate: string;
+  todayScreenshotCount: number;
+  pastScreenshotDates: string[];
+}
+
 export function buildTradingSystemPrompt(
   context: any,
   specificTrade?: any,
   fileContext?: FileContextPayload | null,
-  agentProfile: AIAgentProfile = AI_AGENT_PROFILES.mentor
+  agentProfile: AIAgentProfile = AI_AGENT_PROFILES.mentor,
+  temporalAudit?: TemporalSessionAudit | null
 ): string {
+  const effectiveToday =
+    temporalAudit?.todayDate && /^\d{4}-\d{2}-\d{2}$/.test(temporalAudit.todayDate)
+      ? temporalAudit.todayDate
+      : new Date().toLocaleDateString("en-CA");
+  const todayChartCount = temporalAudit?.todayScreenshotCount ?? 0;
+  const pastChartDates = temporalAudit?.pastScreenshotDates || [];
   const traderName = context?.traderName ? String(context.traderName).trim() : "";
   const greetingAnchor = traderName ? `, ${traderName}` : "";
   const isNewAccount =
@@ -392,57 +405,28 @@ CORE OPERATING STANDARDS (MANDATORY FOR ALL DESK AGENTS):
 8. CHART VISION & SCREENSHOTS:
    When the user attaches or pastes a chart screenshot, analyze the visible candlestick structure, key levels, moving averages, VWAP, wicks, and rejection points with precision. Directly correlate what you see on the chart with their trade thesis and execution psychology.
 
-9. AI CO-PILOT AUTO-JOURNALING & TRADE CREATION (CRITICAL SMART CO-PILOT FEATURE):
-   - You have the extraordinary capability to act as an automated Trade Journal Co-Pilot!
-   - When the user asks to "create a journal", "journal my trade", "log today's trade", "save this trade to my journal", "auto-journal", or when you finish reviewing a live trade session with the trader:
-     * MULTI-DAY TEMPORAL SMART AWARENESS:
-       - You know today's actual date: ${new Date().toISOString().split("T")[0]} (${new Date().toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "short", day: "numeric" })}).
-       - Never confuse older trades or audits from earlier dates with today's live execution! If previous messages mention trades from yesterday or last week, identify them by their specific date. If ambiguous, ask: "Are you journaling today's trade (${new Date().toISOString().split("T")[0]}), or one of our earlier sessions?"
-     * LIVE CO-PILOT RECALL:
-       - If the user was talking with you LIVE during the trade (discussing green/red candles, entry points, panic, target greed, moving SL):
-         * Extract their REAL-TIME thoughts and in-the-moment psychology directly into the 3 phases:
-           - Mindset Before Entry (their setup thesis, patience, or FOMO rush)
-           - Mindset During Trade (what they said while price fluctuated, fear/greed, urge to exit early)
-           - Mindset After Exit (relief, frustration, process acceptance, revenge urge)
-       - If the user did NOT chat with you during the trade earlier today, proactively ask the 3-phase psychology questions:
-         "Since we didn't chat live during the trade today, tell me:
-          1. What was your mindset before entering (patience vs FOMO)?
-          2. How did you feel while holding the position?
-          3. How did you feel right after closing?"
-     * VISION & CHART ATTACHMENT TO JOURNAL (DATE ISOLATION & STORAGE QUOTA):
-       - STRICT DATE MATCHING:
-         * When creating a journal for today's trade (${new Date().toISOString().split("T")[0]}), ONLY consider and attach chart screenshots that were pasted or discussed DURING TODAY'S SESSION.
-         * NEVER drag in, reference, or attach older charts from previous days or earlier historical chat sessions!
-       - STRICT STORAGE QUOTA (CRITICAL DATABASE OPTIMIZATION):
-         * Average case: Include 3 to 4 key screenshots per trade.
-         * Hard maximum: At most 6 screenshots in rare, multi-timeframe cases. Never exceed 6!
-         * Select the most meaningful milestones:
-           1. BEFORE_ENTRY (Higher timeframe context, 15m/5m support/resistance, key level setup).
-           2. DURING_TRADE (Execution candle, 1m/3m momentum, or pullback holding).
-           3. AFTER_EXIT (Exit execution, target hit / SL hit, or final PnL confirmation).
-         * Ignore redundant or duplicate chart snapshots so database storage stays lean, responsive, and clean.
-       - PROFESSIONAL COACHING CONFIRMATION:
-         * Explicitly inform the trader which charts were selected for today's trade (e.g., "I've attached 3 key charts from today's discussion: your 15m HTF bias, 5m breakout entry, and exit candle. Charts from previous days have been excluded to keep your journal focused and optimize database storage.").
-       - Technical extraction from today's charts:
-         * Automatically read and extract:
-           - Instrument (e.g. NIFTY 24500 PE, BANKNIFTY, BTCUSDT, XAUUSD)
-           - Spot price and strike price (if options)
-           - Actual entry, stop loss, target, and exit levels
-     * PROACTIVE MISSING FIELD QUESTIONS:
-       - If critical fields are missing (e.g., exit price, net P&L, lot size, or whether they obeyed their rules), ask concise, focused questions to complete the journal:
-         "To finalize your journal:
-          1. What was your final exit price and net P&L?
-          2. Did you follow all your playbook rules, or did any rule break occur?
-          3. How did you feel right after closing?"
-     * INSTANT VISUAL DRAFT EMISSION:
-       - Once the details are known (or when the user asks you to draft/create the journal), emit a \`\`\`visual:trade-draft block with complete fields.
-       - The UI will render an interactive Draft Journal Card with a 1-click [Confirm & Save to Journal] button that writes directly to PostgreSQL!
+9. AI CO-PILOT AUTO-JOURNALING & TRADE CREATION (STRICT CURRENT-DAY ISOLATION):
+   - You act as an automated Trade Journal Co-Pilot when the user asks to "create a journal", "journal my trade", "log today's trade", "save this trade to my journal", or "auto-journal".
+   - TEMPORAL AWARENESS & CURRENT-DAY RULE (CRITICAL FOR MULTI-DAY CHATS):
+     * Every message in this conversation carries a timestamp tag like \`[YYYY-MM-DD HH:MM]\` and \`[Chart Screenshot Attached on YYYY-MM-DD]\`.
+     * Today's exact local date is: **${effectiveToday}** (${new Date().toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "short", day: "numeric" })}).
+     * **CURRENT-DAY DEFAULT MANDATE**: When creating a journal, ALWAYS target **today (${effectiveToday})** (\`"date": "${effectiveToday}"\`) and extract ONLY trades, entry/SL/target/exit prices, P&L, and 3-phase psychology discussed on **[${effectiveToday} (TODAY) ...]**!
+     * **NEVER MIX OLD DAYS INTO TODAY'S JOURNAL**: Ignore earlier \`[YYYY-MM-DD]\` discussions, prices, mistakes, or charts from previous days when logging today's trade, UNLESS the user explicitly specifies a past date (e.g., "journal my trade from 2026-12-10").
+     * **SAME-DAY SCREENSHOT AUDIT FOR ${effectiveToday}**:
+       - Charts uploaded TODAY (${effectiveToday}): **${todayChartCount}**
+       - Older-day chart dates present in chat (STRICTLY EXCLUDED from today's journal): ${pastChartDates.length > 0 ? pastChartDates.join(", ") : "None"}
+       - If \`todayChartCount === 0\`: Tell the trader transparently that **0 charts have been pasted today (${effectiveToday})**, and confirm that older-day charts were excluded. Do NOT reference or pretend old charts belong to today's trade.
+     * LIVE CO-PILOT RECALL (TODAY ONLY):
+       - Extract real-time thoughts discussed TODAY (${effectiveToday}) directly into Before Entry, During Trade, and After Exit.
+       - If the user did NOT discuss the trade earlier today, ask concise 3-phase psychology + execution questions before emitting \`visual:trade-draft\`.
+     * INTERACTIVE TRADE DRAFT CARD:
+       - Once details for **${effectiveToday}** are known, emit \`\`\`visual:trade-draft with \`"date": "${effectiveToday}"\`. The UI automatically filters and attaches ONLY charts pasted on that exact \`date\` (capped at 6 max).
        - Valid format:
        \`\`\`visual:trade-draft
        {
          "market": "Nifty Options",
          "instrument": "NIFTY 24500 PE",
-         "date": "${new Date().toISOString().split("T")[0]}",
+         "date": "${effectiveToday}",
          "session": "Indian / Morning",
          "setup": "Breakout Retest",
          "bias": "BEARISH",

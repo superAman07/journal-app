@@ -42,6 +42,8 @@ export async function POST(req: Request) {
       provider = "Auto",
       model,
       agentId = "auto",
+      clientLocalDate,
+      screenshotAudit,
     } = body;
 
     if (!messages || !Array.isArray(messages) || messages.length === 0) {
@@ -75,11 +77,23 @@ export async function POST(req: Request) {
       hasImage: Boolean(imageUrl),
     });
 
+    const safeLocalDate =
+      typeof clientLocalDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(clientLocalDate)
+        ? clientLocalDate
+        : new Date().toLocaleDateString("en-CA");
+
     const systemPrompt = buildTradingSystemPrompt(
       tradingContext,
       specificTrade,
       fileContext,
-      resolvedAgent.profile
+      resolvedAgent.profile,
+      {
+        todayDate: safeLocalDate,
+        todayScreenshotCount: Number(screenshotAudit?.todayScreenshotCount ?? 0),
+        pastScreenshotDates: Array.isArray(screenshotAudit?.pastScreenshotDates)
+          ? screenshotAudit.pastScreenshotDates.map(String).slice(0, 12)
+          : [],
+      }
     );
     const preferredTemp = resolvedAgent.profile.preferredTemperature;
 
