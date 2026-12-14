@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
 
 export default function DNAPage() {
-  redirect("/analytics");
+  redirect("/analytics?tab=dna");
 }

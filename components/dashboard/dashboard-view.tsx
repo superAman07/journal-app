@@ -22,6 +22,7 @@ import { formatPnlWithCurrency, formatAggregatedPnl, convertPnlToInr } from "@/l
 import { DisciplineDirective } from "@/components/dashboard/discipline-directive";
 import { TradersCreed } from "@/components/dashboard/traders-creed";
 import { BrokerSyncModal } from "@/components/broker/broker-sync-modal";
+import { TraderJourneyCurve } from "@/components/analytics/trader-journey-curve";
 
 interface DashboardViewProps {
   userName?: string | null;
@@ -61,6 +62,75 @@ export function DashboardView({
     return initialTrades.reduce((sum: number, t: any) => {
       return sum + convertPnlToInr(Number(t.pnl || 0), t.market || "", rate);
     }, 0);
+  }, [initialTrades, rate]);
+
+  const dnaSnapshot = useMemo(() => {
+    if (!initialTrades || initialTrades.length === 0) {
+      return {
+        bestMarket: "N/A",
+        bestMarketBadge: "No Data",
+        bestSetup: "N/A",
+        bestSetupBadge: "No Data",
+        bestSession: "N/A",
+        bestSessionBadge: "No Data",
+        planPnl: 0,
+        brokenPnl: 0,
+        brokenCount: 0,
+      };
+    }
+
+    const byMarket: Record<string, { pnl: number; wins: number; count: number }> = {};
+    const bySetup: Record<string, { pnl: number; wins: number; count: number }> = {};
+    const bySession: Record<string, { pnl: number; wins: number; count: number }> = {};
+    let planPnl = 0;
+    let brokenPnl = 0;
+    let brokenCount = 0;
+
+    for (const t of initialTrades) {
+      const p = convertPnlToInr(Number(t.pnl || 0), t.market || "", rate);
+      const isWin = t.outcome === "WIN";
+      const mKey = t.market || "Other";
+      const stKey = t.setup || "Unclassified";
+      const ssKey = t.session || "Regular";
+
+      byMarket[mKey] = byMarket[mKey] || { pnl: 0, wins: 0, count: 0 };
+      byMarket[mKey].pnl += p;
+      byMarket[mKey].count += 1;
+      if (isWin) byMarket[mKey].wins += 1;
+
+      bySetup[stKey] = bySetup[stKey] || { pnl: 0, wins: 0, count: 0 };
+      bySetup[stKey].pnl += p;
+      bySetup[stKey].count += 1;
+      if (isWin) bySetup[stKey].wins += 1;
+
+      bySession[ssKey] = bySession[ssKey] || { pnl: 0, wins: 0, count: 0 };
+      bySession[ssKey].pnl += p;
+      bySession[ssKey].count += 1;
+      if (isWin) bySession[ssKey].wins += 1;
+
+      if (t.rulesFollowed === false) {
+        brokenPnl += p;
+        brokenCount += 1;
+      } else {
+        planPnl += p;
+      }
+    }
+
+    const topM = Object.entries(byMarket).sort((a, b) => b[1].pnl - a[1].pnl)[0];
+    const topSt = Object.entries(bySetup).sort((a, b) => b[1].pnl - a[1].pnl)[0];
+    const topSs = Object.entries(bySession).sort((a, b) => b[1].pnl - a[1].pnl)[0];
+
+    return {
+      bestMarket: topM?.[0] || "N/A",
+      bestMarketBadge: topM ? `${Math.round((topM[1].wins / topM[1].count) * 100)}% WR` : "Active",
+      bestSetup: topSt?.[0] || "N/A",
+      bestSetupBadge: topSt ? `${topSt[1].count}x` : "Primary",
+      bestSession: topSs?.[0] || "N/A",
+      bestSessionBadge: topSs ? `${Math.round((topSs[1].wins / topSs[1].count) * 100)}% WR` : "Session",
+      planPnl,
+      brokenPnl,
+      brokenCount,
+    };
   }, [initialTrades, rate]);
 
   // Live Market State
@@ -241,6 +311,14 @@ export function DashboardView({
         />
       </div>
 
+      {/* ── Trader Journey Curve (Going Up / Going Down / Breakeven + Recovery Support) ── */}
+      <TraderJourneyCurve
+        trades={initialTrades}
+        rate={rate}
+        compact
+        title="Your Trading Journey Curve"
+      />
+
       {/* ── Main Content: Trades + DNA ── */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Recent Trades Section */}
@@ -367,9 +445,40 @@ export function DashboardView({
               </div>
             ) : (
               <div className="space-y-2.5">
-                <DNAItem label="Best Market" value={initialTrades[0]?.market || "N/A"} badge="Active" type="profit" />
-                <DNAItem label="Best Setup" value={initialTrades[0]?.setup || "N/A"} badge="Primary" type="accent" />
-                <DNAItem label="Peak Session" value={initialTrades[0]?.session || "N/A"} badge="Session" type="profit" />
+                <DNAItem
+                  label="Best Market"
+                  value={dnaSnapshot.bestMarket}
+                  badge={dnaSnapshot.bestMarketBadge}
+                  type={dnaSnapshot.bestMarket !== "N/A" ? "profit" : "accent"}
+                />
+                <DNAItem
+                  label="Top Performing Setup"
+                  value={dnaSnapshot.bestSetup}
+                  badge={dnaSnapshot.bestSetupBadge}
+                  type="accent"
+                />
+                <DNAItem
+                  label="Peak Session"
+                  value={dnaSnapshot.bestSession}
+                  badge={dnaSnapshot.bestSessionBadge}
+                  type="profit"
+                />
+                {dnaSnapshot.brokenCount > 0 && (
+                  <div className="p-2.5 rounded-xl bg-surface border border-border/50 space-y-1">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="font-semibold text-soft">Rules vs. Leaks</span>
+                      <span className="font-mono text-dim">{dnaSnapshot.brokenCount} rule break(s)</span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] font-mono">
+                      <span className={dnaSnapshot.planPnl >= 0 ? "text-profit font-bold" : "text-soft"}>
+                        Plan: {formatAggregatedPnl(dnaSnapshot.planPnl)}
+                      </span>
+                      <span className={dnaSnapshot.brokenPnl >= 0 ? "text-profit" : "text-loss font-bold"}>
+                        Leaks: {formatAggregatedPnl(dnaSnapshot.brokenPnl)}
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>

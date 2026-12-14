@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import {
   TrendingUp,
@@ -20,9 +20,28 @@ import {
   BrainCircuit,
   CalendarRange,
   ShieldCheck,
+  AlertTriangle,
+  HeartHandshake,
+  Sparkles,
 } from "lucide-react";
+import {
+  ResponsiveContainer,
+  RadarChart,
+  PolarGrid,
+  PolarAngleAxis,
+  PolarRadiusAxis,
+  Radar,
+  Tooltip as RechartsTooltip,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Cell,
+  ReferenceLine,
+} from "recharts";
 import { convertPnlToInr, formatAggregatedPnl } from "@/lib/utils/currency";
 import { useExchangeRate } from "@/lib/hooks/use-exchange-rate";
+import { TraderJourneyCurve } from "@/components/analytics/trader-journey-curve";
 
 interface TradeData {
   id: string;
@@ -39,6 +58,9 @@ interface TradeData {
   entryTime?: string | Date | null;
   exitTime?: string | Date | null;
   rulesFollowed?: boolean | null;
+  emotions?: { emotion: string; stage?: string }[];
+  mistakes?: { mistake: string }[];
+  strategy?: { name: string } | null;
 }
 
 type AnalyticsTab = "overview" | "dna" | "audits";
@@ -53,6 +75,15 @@ export function AnalyticsView({
   const usdInrRate = Number.isFinite(hookRate) && hookRate > 0 ? hookRate : 85.0;
 
   const [activeTab, setActiveTab] = useState<AnalyticsTab>("overview");
+
+  useEffect(() => {
+    try {
+      const tabParam = new URLSearchParams(window.location.search).get("tab");
+      if (tabParam === "overview" || tabParam === "dna" || tabParam === "audits") {
+        setActiveTab(tabParam);
+      }
+    } catch {}
+  }, []);
   const [selectedMarket, setSelectedMarket] = useState<string>("ALL");
   const [selectedSession, setSelectedSession] = useState<string>("ALL");
   const [timeRange, setTimeRange] = useState<"ALL" | "30D" | "90D">("ALL");
@@ -167,130 +198,6 @@ export function AnalyticsView({
     return { currentStreak: current, bestStreak: best };
   }, [filteredTrades]);
 
-  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
-  const [chartView, setChartView] = useState<"curve" | "candles">("curve");
-
-  const equityCurveData = useMemo(() => {
-    let cumulative = 0;
-    return tradesWithInrPnL.map((t, idx) => {
-      cumulative += t.pnlInr;
-      return {
-        step: idx + 1,
-        date: new Date(t.date).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }),
-        instrument: t.instrument || "Scrip",
-        outcome: t.outcome || "N/A",
-        pnl: t.pnlInr,
-        cumulative,
-      };
-    });
-  }, [tradesWithInrPnL]);
-
-  const svgPathData = useMemo(() => {
-    if (equityCurveData.length === 0) {
-      return {
-        path: "",
-        area: "",
-        points: [],
-        segments: [],
-        zeroY: null,
-        candleBars: [],
-        minVal: 0,
-        maxVal: 0,
-      };
-    }
-
-    const values = [0, ...equityCurveData.map((d) => d.cumulative)];
-    const minVal = Math.min(...values);
-    const maxVal = Math.max(...values);
-    const range = maxVal - minVal || 1;
-
-    const width = 600;
-    const height = 180;
-    const padding = 20;
-
-    const points = values.map((val, idx) => {
-      const x = padding + (idx / (values.length - 1)) * (width - 2 * padding);
-      const y = height - padding - ((val - minVal) / range) * (height - 2 * padding);
-      const data = idx === 0 ? null : equityCurveData[idx - 1];
-      const isWin = data ? data.pnl > 0 : false;
-      const isLoss = data ? data.pnl < 0 : false;
-      const pointColor = idx === 0 ? "#94a3b8" : isWin ? "#0bd07f" : isLoss ? "#ff5757" : "#94a3b8";
-
-      return {
-        x: Number.isFinite(x) ? x : 0,
-        y: Number.isFinite(y) ? y : 0,
-        val,
-        data,
-        isWin,
-        isLoss,
-        pointColor,
-      };
-    });
-
-    const path = points.reduce((acc, p, idx) => (idx === 0 ? `M ${p.x} ${p.y}` : `${acc} L ${p.x} ${p.y}`), "");
-    const firstX = points[0].x;
-    const lastX = points[points.length - 1].x;
-    const area = `${path} L ${lastX} ${height} L ${firstX} ${height} Z`;
-
-    // Calculate individual segments: Going UP = Green (#0bd07f), Going DOWN = Red (#ff5757)
-    const segments = [];
-    for (let i = 0; i < points.length - 1; i++) {
-      const p1 = points[i];
-      const p2 = points[i + 1];
-      const isUp = p2.val > p1.val;
-      const isDown = p2.val < p1.val;
-      const color = isUp ? "#0bd07f" : isDown ? "#ff5757" : "#94a3b8";
-
-      segments.push({
-        x1: p1.x,
-        y1: p1.y,
-        x2: p2.x,
-        y2: p2.y,
-        isUp,
-        isDown,
-        color,
-        step: i + 1,
-        tradeData: p2.data,
-      });
-    }
-
-    // Zero-line baseline Y-coordinate
-    let zeroY: number | null = null;
-    if (minVal <= 0 && maxVal >= 0) {
-      const calculatedZero = height - padding - ((0 - minVal) / range) * (height - 2 * padding);
-      if (Number.isFinite(calculatedZero)) {
-        zeroY = calculatedZero;
-      }
-    }
-
-    // Candlestick / PnL Trade Flow Bars
-    const maxAbsPnl = Math.max(...equityCurveData.map((d) => Math.abs(d.pnl)), 100);
-    const candleCount = equityCurveData.length;
-    const barWidth = Math.min(22, Math.max(8, (width - 2 * padding) / candleCount - 4));
-    const midY = 90;
-
-    const candleBars = equityCurveData.map((d, i) => {
-      const x = padding + (i / (candleCount - 1 || 1)) * (width - 2 * padding);
-      const isWin = d.pnl >= 0;
-      const barHeight = Math.max(5, (Math.abs(d.pnl) / maxAbsPnl) * (height / 2 - padding - 4));
-      const y = isWin ? midY - barHeight : midY;
-
-      return {
-        x,
-        y,
-        barWidth,
-        barHeight,
-        isWin,
-        color: isWin ? "#0bd07f" : "#ff5757",
-        pnl: d.pnl,
-        data: d,
-        stepIndex: i + 1,
-      };
-    });
-
-    return { path, area, points, segments, zeroY, candleBars, minVal, maxVal };
-  }, [equityCurveData]);
-
   const marketBreakdown = useMemo(() => {
     const map: Record<string, { trades: number; wins: number; pnl: number }> = {};
     tradesWithInrPnL.forEach((t) => {
@@ -374,6 +281,138 @@ export function AnalyticsView({
     const winScore = (Number(winRate) / 100) * 30;
     return Math.min(100, Math.max(0, Math.round(ruleScore + winScore)));
   }, [totalTrades, rulesFollowedCount, winRate]);
+
+  // Extended DNA & Struggling-Trader Diagnostics
+  const dnaAnalytics = useMemo(() => {
+    const followed = tradesWithInrPnL.filter((t) => t.rulesFollowed !== false);
+    const broken = tradesWithInrPnL.filter((t) => t.rulesFollowed === false);
+
+    const followedPnl = followed.reduce((s, t) => s + t.pnlInr, 0);
+    const brokenPnl = broken.reduce((s, t) => s + t.pnlInr, 0);
+    const followedWinRate =
+      followed.length > 0
+        ? Math.round((followed.filter((t) => t.outcome === "WIN").length / followed.length) * 100)
+        : 0;
+    const brokenWinRate =
+      broken.length > 0
+        ? Math.round((broken.filter((t) => t.outcome === "WIN").length / broken.length) * 100)
+        : 0;
+
+    const setupMap: Record<string, { setup: string; trades: number; wins: number; pnl: number }> = {};
+    const emotionMap: Record<string, { emotion: string; count: number; pnl: number }> = {};
+    const mistakeMap: Record<string, { mistake: string; count: number; pnl: number }> = {};
+    const monthlyMap: Record<string, { month: string; trades: number; wins: number; pnl: number }> = {};
+
+    let peak = 0;
+    let cum = 0;
+    let maxDD = 0;
+
+    for (const t of tradesWithInrPnL) {
+      cum += t.pnlInr;
+      if (cum > peak) peak = cum;
+      if (peak - cum > maxDD) maxDD = peak - cum;
+
+      const st = (t.strategy?.name || t.setup || "Unclassified").slice(0, 26);
+      setupMap[st] = setupMap[st] || { setup: st, trades: 0, wins: 0, pnl: 0 };
+      setupMap[st].trades += 1;
+      if (t.outcome === "WIN") setupMap[st].wins += 1;
+      setupMap[st].pnl += t.pnlInr;
+
+      const mKey = new Date(t.date).toLocaleDateString("en-IN", { month: "short", year: "2-digit" });
+      monthlyMap[mKey] = monthlyMap[mKey] || { month: mKey, trades: 0, wins: 0, pnl: 0 };
+      monthlyMap[mKey].trades += 1;
+      if (t.outcome === "WIN") monthlyMap[mKey].wins += 1;
+      monthlyMap[mKey].pnl += t.pnlInr;
+
+      const seenEm = new Set<string>();
+      (t.emotions || []).forEach((e) => {
+        const label = (e.emotion || "").trim();
+        if (!label || seenEm.has(label)) return;
+        seenEm.add(label);
+        emotionMap[label] = emotionMap[label] || { emotion: label, count: 0, pnl: 0 };
+        emotionMap[label].count += 1;
+        emotionMap[label].pnl += t.pnlInr;
+      });
+
+      const seenMs = new Set<string>();
+      (t.mistakes || []).forEach((m) => {
+        const label = (m.mistake || "").trim();
+        if (!label || seenMs.has(label)) return;
+        seenMs.add(label);
+        mistakeMap[label] = mistakeMap[label] || { mistake: label, count: 0, pnl: 0 };
+        mistakeMap[label].count += 1;
+        mistakeMap[label].pnl += t.pnlInr;
+      });
+    }
+
+    const setupList = Object.values(setupMap)
+      .sort((a, b) => b.pnl - a.pnl)
+      .slice(0, 6);
+    const emotionList = Object.values(emotionMap)
+      .sort((a, b) => Math.abs(b.pnl) - Math.abs(a.pnl))
+      .slice(0, 6);
+    const mistakeList = Object.values(mistakeMap)
+      .sort((a, b) => a.pnl - b.pnl)
+      .slice(0, 5);
+    const monthlyList = Object.values(monthlyMap);
+
+    const avgWin = winCount > 0 ? grossProfit / winCount : 0;
+    const avgLoss = lossCount > 0 ? grossLoss / lossCount : 0;
+    const payoffRatio = avgLoss > 0 ? (avgWin / avgLoss).toFixed(2) : avgWin > 0 ? "∞" : "0.00";
+    const expectancy = totalTrades > 0 ? totalPnLInr / totalTrades : 0;
+    const recoveryFactor = maxDD > 0 ? (totalPnLInr / maxDD).toFixed(2) : totalPnLInr > 0 ? "∞" : "0.00";
+
+    const pfScore =
+      profitFactor === "∞" ? 95 : Math.min(100, Math.max(0, Math.round(Number(profitFactor) * 35)));
+    const rrScore = Math.min(100, Math.max(0, Math.round(Number(avgRR) * 35)));
+    const consistencyScore = Math.min(100, Math.max(0, Math.round(Number(winRate))));
+    const survivalScore =
+      grossProfit + grossLoss === 0
+        ? 80
+        : Math.min(100, Math.max(15, Math.round(100 - (maxDD / Math.max(grossProfit + grossLoss, 1)) * 100)));
+
+    const radarData = [
+      { axis: "Discipline", score: Math.round(Number(ruleFollowRate)) },
+      { axis: "Win Rate", score: consistencyScore },
+      { axis: "R:R Edge", score: rrScore },
+      { axis: "Composure", score: psychologyScore },
+      { axis: "Survival", score: survivalScore },
+      { axis: "Profit Edge", score: pfScore },
+    ];
+
+    return {
+      followedCount: followed.length,
+      brokenCount: broken.length,
+      followedPnl,
+      brokenPnl,
+      followedWinRate,
+      brokenWinRate,
+      setupList,
+      emotionList,
+      mistakeList,
+      monthlyList,
+      avgWin,
+      avgLoss,
+      payoffRatio,
+      expectancy,
+      maxDD,
+      recoveryFactor,
+      radarData,
+    };
+  }, [
+    tradesWithInrPnL,
+    winCount,
+    lossCount,
+    grossProfit,
+    grossLoss,
+    totalTrades,
+    totalPnLInr,
+    profitFactor,
+    avgRR,
+    winRate,
+    ruleFollowRate,
+    psychologyScore,
+  ]);
 
   if (initialTrades.length === 0) {
     return (
@@ -557,340 +596,12 @@ export function AnalyticsView({
             />
           </div>
 
-          <div className="card p-5 rounded-2xl border border-border-solid bg-card shadow-sm space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h3 className="font-bold text-clean text-sm flex items-center gap-2">
-                  <Activity className="h-4 w-4 text-accent" /> Cumulative Equity Growth Curve
-                </h3>
-                <p className="text-[11px] text-muted">
-                  Dynamic trade trajectory: <span className="text-profit font-semibold">Green climbs</span> for winning trades, <span className="text-loss font-semibold">Red dips</span> for losses.
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
-                {/* View Switcher: Equity Curve vs PnL Candles */}
-                <div className="flex items-center gap-1 p-0.5 bg-surface border border-border-solid rounded-xl text-xs font-semibold">
-                  <button
-                    type="button"
-                    onClick={() => setChartView("curve")}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
-                      chartView === "curve"
-                        ? "bg-accent text-white shadow-xs"
-                        : "text-muted hover:text-clean"
-                    }`}
-                  >
-                    <Activity className="h-3.5 w-3.5" />
-                    <span>Curve</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setChartView("candles")}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
-                      chartView === "candles"
-                        ? "bg-accent text-white shadow-xs"
-                        : "text-muted hover:text-clean"
-                    }`}
-                  >
-                    <BarChart3 className="h-3.5 w-3.5" />
-                    <span>PnL Candles</span>
-                  </button>
-                </div>
-
-                <span className="text-xs font-mono font-bold text-soft bg-surface px-2.5 py-1 rounded-xl border border-border-solid">
-                  {totalTrades} Executions
-                </span>
-              </div>
-            </div>
-
-            {equityCurveData.length > 1 ? (
-              <div className="relative w-full h-60 bg-surface/50 rounded-xl p-3 border border-border-solid flex flex-col justify-between overflow-hidden">
-                {/* Hover Tooltip HUD */}
-                {hoveredIndex !== null && svgPathData.points[hoveredIndex]?.data && (
-                  <div
-                    className="absolute top-3 z-10 bg-card/95 backdrop-blur-md border border-border-solid rounded-xl p-2.5 shadow-xl transition-all duration-150 pointer-events-none flex items-center gap-3 animate-in fade-in zoom-in-95"
-                    style={{
-                      left: `${Math.min(Math.max((svgPathData.points[hoveredIndex].x / 600) * 100, 12), 85)}%`,
-                      transform: "translateX(-50%)",
-                    }}
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-clean">
-                          {svgPathData.points[hoveredIndex].data.instrument}
-                        </span>
-                        <span
-                          className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
-                            svgPathData.points[hoveredIndex].data.outcome === "WIN"
-                              ? "bg-profit/15 text-profit border border-profit/30"
-                              : svgPathData.points[hoveredIndex].data.outcome === "LOSS"
-                              ? "bg-loss/15 text-loss border border-loss/30"
-                              : "bg-dim/15 text-dim border border-dim/30"
-                          }`}
-                        >
-                          {svgPathData.points[hoveredIndex].data.outcome}
-                        </span>
-                      </div>
-                      <span className="text-[10px] text-dim block mt-0.5 font-mono">
-                        Trade #{svgPathData.points[hoveredIndex].data.step} · {svgPathData.points[hoveredIndex].data.date}
-                      </span>
-                    </div>
-
-                    <div className="border-l border-border-solid pl-3 text-right font-mono">
-                      <span
-                        className={`text-xs font-black block ${
-                          svgPathData.points[hoveredIndex].data.pnl >= 0 ? "text-profit" : "text-loss"
-                        }`}
-                      >
-                        {svgPathData.points[hoveredIndex].data.pnl >= 0 ? "+" : ""}
-                        {formatAggregatedPnl(svgPathData.points[hoveredIndex].data.pnl)}
-                      </span>
-                      <span className="text-[10px] text-soft block">
-                        Net: {formatAggregatedPnl(svgPathData.points[hoveredIndex].data.cumulative)}
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                <svg
-                  className="w-full h-full overflow-visible"
-                  viewBox="0 0 600 180"
-                  preserveAspectRatio="none"
-                  onMouseLeave={() => setHoveredIndex(null)}
-                >
-                  <defs>
-                    {/* Split Gradient: Green above zero baseline, Red below zero baseline */}
-                    <linearGradient id="splitEquityGradient" x1="0" y1="0" x2="0" y2="1">
-                      {svgPathData.zeroY !== null ? (
-                        <>
-                          <stop offset="0%" stopColor="#0bd07f" stopOpacity="0.28" />
-                          <stop
-                            offset={`${Math.min(95, Math.max(5, (svgPathData.zeroY / 180) * 100))}%`}
-                            stopColor="#0bd07f"
-                            stopOpacity="0.03"
-                          />
-                          <stop
-                            offset={`${Math.min(95, Math.max(5, (svgPathData.zeroY / 180) * 100))}%`}
-                            stopColor="#ff5757"
-                            stopOpacity="0.03"
-                          />
-                          <stop offset="100%" stopColor="#ff5757" stopOpacity="0.28" />
-                        </>
-                      ) : (
-                        <>
-                          <stop
-                            offset="0%"
-                            stopColor={totalPnLInr >= 0 ? "#0bd07f" : "#ff5757"}
-                            stopOpacity="0.25"
-                          />
-                          <stop
-                            offset="100%"
-                            stopColor={totalPnLInr >= 0 ? "#0bd07f" : "#ff5757"}
-                            stopOpacity="0.02"
-                          />
-                        </>
-                      )}
-                    </linearGradient>
-                  </defs>
-
-                  {/* ₹0 Breakeven Reference Baseline (when applicable) */}
-                  {svgPathData.zeroY !== null && (
-                    <g>
-                      <line
-                        x1={15}
-                        y1={svgPathData.zeroY}
-                        x2={585}
-                        y2={svgPathData.zeroY}
-                        stroke="rgba(255,255,255,0.2)"
-                        strokeDasharray="4 4"
-                        strokeWidth="1.2"
-                      />
-                      <text
-                        x={585}
-                        y={svgPathData.zeroY - 4}
-                        fill="rgba(255,255,255,0.4)"
-                        fontSize="9"
-                        fontFamily="monospace"
-                        textAnchor="end"
-                      >
-                        ₹0 Breakeven
-                      </text>
-                    </g>
-                  )}
-
-                  {/* Vertical Tracking Crosshair on Hover */}
-                  {hoveredIndex !== null && (
-                    <line
-                      x1={svgPathData.points[hoveredIndex].x}
-                      y1={15}
-                      x2={svgPathData.points[hoveredIndex].x}
-                      y2={165}
-                      stroke="rgba(255,255,255,0.25)"
-                      strokeDasharray="3 3"
-                      strokeWidth="1.2"
-                    />
-                  )}
-
-                  {chartView === "curve" ? (
-                    <>
-                      {/* Area Fill with Split Gradient */}
-                      <path d={svgPathData.area} fill="url(#splitEquityGradient)" />
-
-                      {/* Dynamic Multi-Colored Segments: UP = Green (#0bd07f), DOWN = Red (#ff5757) */}
-                      {svgPathData.segments.map((seg, i) => (
-                        <line
-                          key={`seg-${i}`}
-                          x1={seg.x1}
-                          y1={seg.y1}
-                          x2={seg.x2}
-                          y2={seg.y2}
-                          stroke={seg.color}
-                          strokeWidth={hoveredIndex === i + 1 ? "3.5" : "2.5"}
-                          strokeLinecap="round"
-                          className="transition-all duration-150"
-                        />
-                      ))}
-
-                      {/* Trade Points: Color-coded (Green for WIN, Red for LOSS) */}
-                      {svgPathData.points.map((p, i) => {
-                        const isHovered = hoveredIndex === i;
-                        return (
-                          <g key={`pt-${i}`}>
-                            {/* Larger Invisible Hover Target */}
-                            <circle
-                              cx={p.x}
-                              cy={p.y}
-                              r="18"
-                              fill="transparent"
-                              className="cursor-pointer"
-                              onMouseEnter={() => setHoveredIndex(i)}
-                            />
-
-                            {/* Ping Animation Ring on Hover */}
-                            {isHovered && (
-                              <circle
-                                cx={p.x}
-                                cy={p.y}
-                                r="8"
-                                fill="none"
-                                stroke={p.pointColor}
-                                strokeWidth="2"
-                                className="animate-ping opacity-75"
-                              />
-                            )}
-
-                            {/* Main Point Dot */}
-                            <circle
-                              cx={p.x}
-                              cy={p.y}
-                              r={isHovered ? 6 : 4}
-                              fill={p.pointColor}
-                              stroke={isHovered ? "#fff" : "rgba(0,0,0,0.7)"}
-                              strokeWidth={isHovered ? 2 : 1.5}
-                              className="transition-all duration-150 cursor-pointer shadow-md"
-                            />
-                          </g>
-                        );
-                      })}
-                    </>
-                  ) : (
-                    /* Candlestick / PnL Trade Flow Chart View */
-                    <g>
-                      {/* Baseline Mid-Line */}
-                      <line
-                        x1={15}
-                        y1={90}
-                        x2={585}
-                        y2={90}
-                        stroke="rgba(255,255,255,0.2)"
-                        strokeDasharray="4 4"
-                        strokeWidth="1.2"
-                      />
-                      <text
-                        x={585}
-                        y={86}
-                        fill="rgba(255,255,255,0.4)"
-                        fontSize="9"
-                        fontFamily="monospace"
-                        textAnchor="end"
-                      >
-                        ₹0 Level
-                      </text>
-
-                      {/* Candlestick Bars for each trade */}
-                      {svgPathData.candleBars.map((bar, i) => {
-                        const isHovered = hoveredIndex === bar.stepIndex;
-                        const wickY1 = bar.isWin ? bar.y - 6 : bar.y;
-                        const wickY2 = bar.isWin ? bar.y + bar.barHeight : bar.y + bar.barHeight + 6;
-
-                        return (
-                          <g
-                            key={`bar-${i}`}
-                            className="cursor-pointer"
-                            onMouseEnter={() => setHoveredIndex(bar.stepIndex)}
-                          >
-                            {/* Candle Wick */}
-                            <line
-                              x1={bar.x}
-                              y1={wickY1}
-                              x2={bar.x}
-                              y2={wickY2}
-                              stroke={bar.color}
-                              strokeWidth="1.5"
-                              strokeOpacity={isHovered ? 1 : 0.6}
-                            />
-
-                            {/* Candle Body */}
-                            <rect
-                              x={bar.x - bar.barWidth / 2}
-                              y={bar.y}
-                              width={bar.barWidth}
-                              height={bar.barHeight}
-                              rx="3"
-                              fill={bar.color}
-                              fillOpacity={isHovered ? 1 : 0.85}
-                              stroke={isHovered ? "#fff" : bar.color}
-                              strokeWidth={isHovered ? 1.5 : 1}
-                              className="transition-all duration-150 shadow-sm"
-                            />
-                          </g>
-                        );
-                      })}
-
-                      {/* Cumulative Overlay Curve Line */}
-                      <path
-                        d={svgPathData.path}
-                        fill="none"
-                        stroke="rgba(255,255,255,0.4)"
-                        strokeWidth="1.5"
-                        strokeDasharray="2 2"
-                      />
-                    </g>
-                  )}
-                </svg>
-
-                {/* Bottom Legend */}
-                <div className="flex items-center justify-between text-[10px] text-muted font-mono pt-2 border-t border-border/20">
-                  <div className="flex items-center gap-3">
-                    <span className="flex items-center gap-1.5">
-                      <span className="h-2.5 w-2.5 rounded-full bg-profit" />
-                      <span>Win / Profit Climb</span>
-                    </span>
-                    <span className="flex items-center gap-1.5">
-                      <span className="h-2.5 w-2.5 rounded-full bg-loss" />
-                      <span>Loss / Drawdown</span>
-                    </span>
-                  </div>
-
-                  <span className="text-dim">Hover points to inspect individual trade PnL</span>
-                </div>
-              </div>
-            ) : (
-              <div className="h-32 bg-surface/40 rounded-xl flex items-center justify-center text-xs text-muted border border-border-solid">
-                Log at least 2 trades to display cumulative equity curve chart.
-              </div>
-            )}
-          </div>
+          {/* Supportive Directional Equity Journey Curve (Going Up / Going Down / Breakeven + Plan-Only Ghost) */}
+          <TraderJourneyCurve
+            trades={filteredTrades}
+            rate={usdInrRate}
+            title="Cumulative Equity Growth & Direction Curve"
+          />
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="card p-5 rounded-2xl border border-border-solid bg-card shadow-sm space-y-4">
@@ -954,6 +665,32 @@ export function AnalyticsView({
             <h3 className="font-bold text-clean text-sm flex items-center gap-2">
               <Calendar className="h-4 w-4 text-warn" /> Day of Week Distribution
             </h3>
+            {dayOfWeekBreakdown.length > 0 && (
+              <div className="h-44 w-full">
+                <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                  <BarChart data={dayOfWeekBreakdown} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+                    <XAxis dataKey="day" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} width={52} />
+                    <ReferenceLine y={0} stroke="rgba(148,163,184,0.3)" strokeDasharray="3 3" />
+                    <RechartsTooltip
+                      cursor={{ fill: "rgba(148,163,184,0.08)" }}
+                      contentStyle={{
+                        backgroundColor: "var(--color-card)",
+                        borderColor: "var(--color-border)",
+                        borderRadius: "12px",
+                        fontSize: "11px",
+                      }}
+                      formatter={(val: any) => [formatAggregatedPnl(Number(val || 0)), "Net PnL"]}
+                    />
+                    <Bar dataKey="pnl" radius={[6, 6, 0, 0]} maxBarSize={42}>
+                      {dayOfWeekBreakdown.map((entry, idx) => (
+                        <Cell key={`dow-${idx}`} fill={entry.pnl >= 0 ? "#0bd07f" : "#ff5757"} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
               {dayOfWeekBreakdown.map((item) => (
                 <div key={item.day} className="p-3 rounded-xl border border-border-solid bg-surface text-center space-y-1.5">
@@ -971,6 +708,7 @@ export function AnalyticsView({
 
       {activeTab === "dna" && (
         <div className="space-y-6 animate-in fade-in-50 duration-200">
+          {/* Top 3 Core Strengths */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="card p-5 rounded-2xl border border-border-solid bg-card shadow-sm space-y-3">
               <div className="flex items-center justify-between">
@@ -982,7 +720,7 @@ export function AnalyticsView({
                 <p className="text-lg font-black text-clean mt-0.5">{topMarket}</p>
               </div>
               <p className="text-xs text-muted leading-relaxed">
-                {totalTrades} total logged trades in your database.
+                {totalTrades} total logged executions in current view.
               </p>
             </div>
 
@@ -996,7 +734,7 @@ export function AnalyticsView({
                 <p className="text-lg font-black text-clean mt-0.5">{bestSession}</p>
               </div>
               <p className="text-xs text-muted leading-relaxed">
-                Generates highest cumulative profitability in INR.
+                Generates your cleanest cumulative expectancy in INR.
               </p>
             </div>
 
@@ -1010,8 +748,203 @@ export function AnalyticsView({
                 <p className="text-lg font-black text-profit mt-0.5">{ruleFollowRate}%</p>
               </div>
               <p className="text-xs text-muted leading-relaxed">
-                {rulesFollowedCount} of {totalTrades} executions followed plan rules.
+                {rulesFollowedCount} of {totalTrades} executions obeyed plan rules.
               </p>
+            </div>
+          </div>
+
+          {/* 5-Axis DNA Radar + Rule Discipline vs Emotional Leak Comparison */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="card p-5 rounded-2xl border border-border-solid bg-card shadow-sm space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-bold text-clean flex items-center gap-2">
+                    <Dna className="h-4 w-4 text-ai" /> Quantitative Trader DNA Fingerprint
+                  </h3>
+                  <p className="text-[11px] text-muted">
+                    Balance across Discipline, Win Consistency, R:R Edge, Composure &amp; Survival (0–100)
+                  </p>
+                </div>
+                <span className="badge badge-ai text-[10px] font-mono">DNA Map</span>
+              </div>
+
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                  <RadarChart data={dnaAnalytics.radarData} outerRadius="74%">
+                    <PolarGrid stroke="rgba(148,163,184,0.22)" />
+                    <PolarAngleAxis dataKey="axis" tick={{ fontSize: 11, fill: "#94a3b8", fontWeight: 600 }} />
+                    <PolarRadiusAxis angle={30} domain={[0, 100]} tick={false} axisLine={false} />
+                    <Radar
+                      name="Your DNA"
+                      dataKey="score"
+                      stroke="#a855f7"
+                      fill="#a855f7"
+                      fillOpacity={0.28}
+                      strokeWidth={2}
+                    />
+                    <RechartsTooltip
+                      contentStyle={{
+                        backgroundColor: "var(--color-card)",
+                        borderColor: "var(--color-border)",
+                        borderRadius: "12px",
+                        fontSize: "11px",
+                      }}
+                    />
+                  </RadarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="card p-5 rounded-2xl border border-border-solid bg-card shadow-sm flex flex-col justify-between space-y-4">
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-clean flex items-center gap-2">
+                  <HeartHandshake className="h-4 w-4 text-profit" /> Plan Discipline vs. Rule-Break Leaks
+                </h3>
+                <p className="text-[11px] text-muted">
+                  Separates true strategy edge from emotional rule-breaking — vital clarity during tough drawdowns.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-3.5 rounded-xl bg-profit/10 border border-profit/30 space-y-1.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-profit flex items-center justify-between">
+                    <span>Followed Rules</span>
+                    <span>{dnaAnalytics.followedCount} trades</span>
+                  </div>
+                  <div className={`text-lg font-mono font-black ${dnaAnalytics.followedPnl >= 0 ? "text-profit" : "text-loss"}`}>
+                    {formatAggregatedPnl(dnaAnalytics.followedPnl)}
+                  </div>
+                  <div className="text-[11px] text-soft font-mono">
+                    Win Rate: <strong>{dnaAnalytics.followedWinRate}%</strong>
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-loss/10 border border-loss/30 space-y-1.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-loss flex items-center justify-between">
+                    <span>Rules Broken</span>
+                    <span>{dnaAnalytics.brokenCount} trades</span>
+                  </div>
+                  <div className={`text-lg font-mono font-black ${dnaAnalytics.brokenPnl >= 0 ? "text-profit" : "text-loss"}`}>
+                    {formatAggregatedPnl(dnaAnalytics.brokenPnl)}
+                  </div>
+                  <div className="text-[11px] text-soft font-mono">
+                    Win Rate: <strong>{dnaAnalytics.brokenWinRate}%</strong>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-surface border border-border/50 text-xs text-soft leading-relaxed flex items-start gap-2">
+                <Sparkles className="h-4 w-4 text-ai shrink-0 mt-0.5" />
+                <span>
+                  {dnaAnalytics.brokenCount > 0 && dnaAnalytics.brokenPnl < 0 ? (
+                    <>
+                      Cutting out rule-break trades would instantly recover{" "}
+                      <strong className="text-profit">{formatAggregatedPnl(Math.abs(dnaAnalytics.brokenPnl))}</strong> back to your curve. Focus on process rules before tweaking indicators.
+                    </>
+                  ) : dnaAnalytics.brokenCount === 0 ? (
+                    <>100% rule adherence in this sample. Even if P&amp;L fluctuates short term, clean discipline keeps survival odds firmly in your favor.</>
+                  ) : (
+                    <>Keep tracking rule compliance diligently—every disciplined loss protects you from catastrophic tilt sessions.</>
+                  )}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Setup Expectancy Bar Chart + Emotion & Mistake Financial Impact */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="card p-5 rounded-2xl border border-border-solid bg-card shadow-sm space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-bold text-clean flex items-center gap-2">
+                    <BarChart3 className="h-4 w-4 text-accent" /> Setup / Strategy Edge Map
+                  </h3>
+                  <p className="text-[11px] text-muted">Where your money is actually made vs. leaked</p>
+                </div>
+              </div>
+
+              {dnaAnalytics.setupList.length > 0 ? (
+                <div className="h-56 w-full">
+                  <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                    <BarChart data={dnaAnalytics.setupList} layout="vertical" margin={{ top: 4, right: 16, left: 4, bottom: 0 }}>
+                      <XAxis type="number" tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
+                      <YAxis
+                        type="category"
+                        dataKey="setup"
+                        width={110}
+                        tick={{ fontSize: 10, fill: "#cbd5e1" }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <ReferenceLine x={0} stroke="rgba(148,163,184,0.35)" />
+                      <RechartsTooltip
+                        cursor={{ fill: "rgba(148,163,184,0.08)" }}
+                        contentStyle={{
+                          backgroundColor: "var(--color-card)",
+                          borderColor: "var(--color-border)",
+                          borderRadius: "12px",
+                          fontSize: "11px",
+                        }}
+                        formatter={(val: any) => [formatAggregatedPnl(Number(val || 0)), "Net PnL"]}
+                      />
+                      <Bar dataKey="pnl" radius={[0, 6, 6, 0]} maxBarSize={22}>
+                        {dnaAnalytics.setupList.map((item, idx) => (
+                          <Cell key={`stp-${idx}`} fill={item.pnl >= 0 ? "#0bd07f" : "#ff5757"} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              ) : (
+                <p className="text-xs text-muted">No setup data recorded yet.</p>
+              )}
+            </div>
+
+            <div className="card p-5 rounded-2xl border border-border-solid bg-card shadow-sm space-y-4">
+              <div>
+                <h3 className="text-sm font-bold text-clean flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 text-warn" /> Emotions &amp; Mistakes Cost Ledger
+                </h3>
+                <p className="text-[11px] text-muted">Exact INR impact of your recorded mental states and execution errors</p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-2">
+                  <div className="text-[10px] uppercase font-bold text-dim tracking-wider">Top Emotions</div>
+                  {dnaAnalytics.emotionList.length === 0 ? (
+                    <p className="text-[11px] text-muted italic">Tag emotions in your trades to unlock mood edge stats.</p>
+                  ) : (
+                    dnaAnalytics.emotionList.map((e) => (
+                      <div key={e.emotion} className="p-2 rounded-lg bg-surface border border-border/50 flex items-center justify-between text-[11px]">
+                        <span className="font-semibold text-soft truncate pr-2">
+                          {e.emotion} <span className="text-dim font-mono">({e.count})</span>
+                        </span>
+                        <span className={`font-mono font-bold shrink-0 ${e.pnl >= 0 ? "text-profit" : "text-loss"}`}>
+                          {formatAggregatedPnl(e.pnl)}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-[10px] uppercase font-bold text-dim tracking-wider">Costliest Mistakes</div>
+                  {dnaAnalytics.mistakeList.length === 0 ? (
+                    <p className="text-[11px] text-muted italic">No mistakes tagged in this period.</p>
+                  ) : (
+                    dnaAnalytics.mistakeList.map((m) => (
+                      <div key={m.mistake} className="p-2 rounded-lg bg-surface border border-border/50 flex items-center justify-between text-[11px]">
+                        <span className="font-semibold text-soft truncate pr-2">
+                          {m.mistake} <span className="text-dim font-mono">({m.count})</span>
+                        </span>
+                        <span className={`font-mono font-bold shrink-0 ${m.pnl >= 0 ? "text-profit" : "text-loss"}`}>
+                          {formatAggregatedPnl(m.pnl)}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
             </div>
           </div>
 
@@ -1048,16 +981,16 @@ export function AnalyticsView({
             <div className="flex items-center justify-between border-b border-border-solid pb-3">
               <div>
                 <h3 className="text-sm font-bold text-clean flex items-center gap-2">
-                  <CalendarRange className="h-4 w-4 text-accent" /> Execution Audit Summary
+                  <CalendarRange className="h-4 w-4 text-accent" /> Execution &amp; Survivability Audit
                 </h3>
-                <p className="text-xs text-muted">Aggregated financial audit for current filtered period.</p>
+                <p className="text-xs text-muted">Deep financial, risk &amp; recovery diagnostics for the selected filter.</p>
               </div>
               <span className="badge badge-neutral text-xs font-mono font-bold">
                 {totalTrades} Executions
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
               <div className="p-3.5 rounded-xl border border-border-solid bg-surface space-y-1">
                 <span className="text-[10px] uppercase font-bold text-dim">Gross Profit</span>
                 <p className="font-mono text-base font-black text-profit">{formatAggregatedPnl(grossProfit)}</p>
@@ -1076,7 +1009,44 @@ export function AnalyticsView({
                 <span className="text-[10px] uppercase font-bold text-dim">Profit Factor</span>
                 <p className="font-mono text-base font-black text-clean">{profitFactor}</p>
               </div>
+              <div className="p-3.5 rounded-xl border border-border-solid bg-surface space-y-1">
+                <span className="text-[10px] uppercase font-bold text-dim">Expectancy / Trade</span>
+                <p className={`font-mono text-base font-black ${dnaAnalytics.expectancy >= 0 ? "text-profit" : "text-loss"}`}>
+                  {formatAggregatedPnl(dnaAnalytics.expectancy)}
+                </p>
+              </div>
+              <div className="p-3.5 rounded-xl border border-border-solid bg-surface space-y-1">
+                <span className="text-[10px] uppercase font-bold text-dim">Payoff Ratio</span>
+                <p className="font-mono text-base font-black text-accent">{dnaAnalytics.payoffRatio}x</p>
+              </div>
+              <div className="p-3.5 rounded-xl border border-border-solid bg-surface space-y-1">
+                <span className="text-[10px] uppercase font-bold text-dim">Max Drawdown</span>
+                <p className="font-mono text-base font-black text-loss">-{formatAggregatedPnl(dnaAnalytics.maxDD)}</p>
+              </div>
+              <div className="p-3.5 rounded-xl border border-border-solid bg-surface space-y-1">
+                <span className="text-[10px] uppercase font-bold text-dim">Recovery Factor</span>
+                <p className="font-mono text-base font-black text-clean">{dnaAnalytics.recoveryFactor}</p>
+              </div>
             </div>
+
+            {dnaAnalytics.monthlyList.length > 0 && (
+              <div className="pt-3 border-t border-border/30 space-y-2.5">
+                <div className="text-xs font-bold text-clean">Monthly P&amp;L Progression</div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2.5">
+                  {dnaAnalytics.monthlyList.map((m) => (
+                    <div key={m.month} className="p-3 rounded-xl bg-surface border border-border-solid text-center space-y-1">
+                      <span className="text-[11px] font-bold text-soft block">{m.month}</span>
+                      <span className={`font-mono text-xs font-black block ${m.pnl >= 0 ? "text-profit" : "text-loss"}`}>
+                        {formatAggregatedPnl(m.pnl)}
+                      </span>
+                      <span className="text-[9px] text-dim font-mono block">
+                        {m.trades}T · {Math.round((m.wins / Math.max(1, m.trades)) * 100)}% WR
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
