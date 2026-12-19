@@ -73,6 +73,7 @@ export interface GoalSummaryMetrics {
   missedStepsCount: number;
   remainingPlannedTrades: number;
   overallProgressPercent: number;
+  compoundingProgressPercent: number;
   stepProgressPercent: number;
   distanceFromTarget: number;
   plannedCapitalAtCompletedCount: number;
@@ -85,6 +86,14 @@ export interface GoalSummaryMetrics {
 }
 
 export const MAX_CHECKLIST_ROWS = 2000;
+
+export function formatGoalProgressPct(pct: number): string {
+  const safe = Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : 0;
+  if (safe === 0) return "0%";
+  if (safe < 0.01) return `${safe.toFixed(3)}%`;
+  if (safe < 0.1) return `${safe.toFixed(2)}%`;
+  return `${safe.toFixed(1)}%`;
+}
 
 export function formatGoalMoney(amount: number, currency: GoalCurrency | string = "INR"): string {
   const safe = Number.isFinite(amount) ? amount : 0;
@@ -398,6 +407,21 @@ export function buildGoalChecklistAndMetrics(
           Math.min(100, ((runningActualCapital - goal.startingCapital) / totalGainNeeded) * 100)
         );
 
+  const compoundingProgressPercent =
+    totalGainNeeded <= 0
+      ? 100
+      : goal.compoundingEnabled && runningActualCapital > 0 && goal.startingCapital > 0 && goal.targetCapital > goal.startingCapital
+      ? Math.max(
+          0,
+          Math.min(
+            100,
+            (Math.log(runningActualCapital / goal.startingCapital) /
+              Math.log(goal.targetCapital / goal.startingCapital)) *
+              100
+          )
+        )
+      : overallProgressPercent;
+
   const stepProgressPercent =
     schedule.requiredTrades <= 0
       ? 100
@@ -434,6 +458,7 @@ export function buildGoalChecklistAndMetrics(
       missedStepsCount,
       remainingPlannedTrades,
       overallProgressPercent,
+      compoundingProgressPercent,
       stepProgressPercent,
       distanceFromTarget,
       plannedCapitalAtCompletedCount,

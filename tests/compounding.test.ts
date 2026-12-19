@@ -6,6 +6,7 @@ import {
   buildGoalChecklistAndMetrics,
   validateGoalParameters,
   formatGoalMoney,
+  formatGoalProgressPct,
   type RecordedGoalTrade,
 } from "../lib/utils/compounding.ts";
 
@@ -161,4 +162,7 @@ test("Reconciliation: losing trades reduce actual capital without counting as su
   assert.equal(result.checklistRows[1].status, "IN_PROGRESS_RECOVERY");
   // Behind Step 1's planned capital of 15750 by 15400 - 15750 = -350
   assertClose(result.summary.aheadBehindPlanDelta, -350, 0.001, "Ahead/Behind delta");
+  // Small positive percentages never collapse to 0.0%
+  assert.equal(formatGoalProgressPct(0.015398), "0.02%");
+  assert.equal(formatGoalProgressPct(1.5), "1.5%");
 });

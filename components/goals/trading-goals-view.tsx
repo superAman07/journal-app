@@ -27,6 +27,7 @@ import {
   buildGoalChecklistAndMetrics,
   formatGoalMoney,
   formatGoalCompactMoney,
+  formatGoalProgressPct,
   GoalCurrency,
   GoalStatus,
   GoalStyleConfig,
@@ -75,6 +76,8 @@ export function TradingGoalsView({
   const [rangeStart, setRangeStart] = useState("");
   const [rangeEnd, setRangeEnd] = useState("");
   const [page, setPage] = useState(1);
+  const [chartScope, setChartScope] = useState<"focus" | "full">("focus");
+  const [chartScale, setChartScale] = useState<"auto" | "linear" | "log">("auto");
 
   // Modals & Notices
   const [showGoalModal, setShowGoalModal] = useState(false);
@@ -181,36 +184,67 @@ export function TradingGoalsView({
     return filteredChecklistRows.slice(startIdx, startIdx + PAGE_SIZE);
   }, [filteredChecklistRows, safePage]);
 
-  // Mini Projected vs Actual comparison SVG points
+  // Projected vs Actual comparison SVG points (supports Current Window Zoom + Log/Linear scale)
   const chartGeometry = useMemo(() => {
-    if (!activeGoal || checklistRows.length === 0) return null;
-    const sampleSteps = checklistRows.length <= 60
-      ? checklistRows
-      : checklistRows.filter(
-          (r, i) => i === 0 || i === checklistRows.length - 1 || i % Math.ceil(checklistRows.length / 40) === 0
-        );
+    if (!activeGoal || checklistRows.length === 0 || !summary) return null;
 
-    const plannedVals = [activeGoal.startingCapital, ...sampleSteps.map((s) => s.plannedEndingCapital)];
-    const completedLogs = activeGoal.goalTrades.filter((gt) => gt.entryType !== "MISSED");
-    const actualVals = [
+    const maxStep =
+      chartScope === "focus"
+        ? Math.min(
+            checklistRows.length,
+            Math.max(12, summary.successfulCompletedTrades + 10)
+          )
+        : checklistRows.length;
+
+    const scopedRows = checklistRows.slice(0, maxStep);
+    const sampleSteps =
+      scopedRows.length <= 50
+        ? scopedRows
+        : scopedRows.filter(
+            (_r, i) =>
+              i === 0 ||
+              i === scopedRows.length - 1 ||
+              i % Math.ceil(scopedRows.length / 40) === 0
+          );
+
+    const completedLogs = activeGoal.goalTrades.filter(
+      (gt) => gt.entryType !== "MISSED" && gt.stepNumber <= maxStep
+    );
+
+    const useLogScale =
+      chartScale === "log" ||
+      (chartScale === "auto" &&
+        chartScope === "full" &&
+        activeGoal.compoundingEnabled &&
+        activeGoal.targetCapital / Math.max(1, activeGoal.startingCapital) >= 10);
+
+    const transformVal = (v: number) =>
+      useLogScale ? Math.log10(Math.max(1, v)) : v;
+
+    const rawVals = [
       activeGoal.startingCapital,
+      ...sampleSteps.map((s) => s.plannedEndingCapital),
       ...completedLogs.map((gt) => gt.actualClosingCapital),
+      ...(chartScope === "full" ? [activeGoal.targetCapital] : []),
     ];
 
-    const minV = Math.min(...plannedVals, ...actualVals, activeGoal.startingCapital);
-    const maxV = Math.max(...plannedVals, ...actualVals, activeGoal.targetCapital);
-    const range = maxV - minV || 1;
+    const transformed = rawVals.map(transformVal);
+    const minT = Math.min(...transformed);
+    const maxT = Math.max(...transformed);
+    const range = maxT - minT || 1;
     const W = 560;
-    const H = 135;
-    const pad = 16;
+    const H = 140;
+    const padX = 16;
+    const padY = 16;
 
-    const toY = (v: number) => H - pad - ((v - minV) / range) * (H - pad * 2);
+    const toY = (v: number) =>
+      H - padY - ((transformVal(v) - minT) / range) * (H - padY * 2);
 
-    const totalXSpan = Math.max(1, checklistRows.length);
+    const totalXSpan = Math.max(1, maxStep);
     const plannedPts = [
-      { x: pad, y: toY(activeGoal.startingCapital) },
+      { x: padX, y: toY(activeGoal.startingCapital) },
       ...sampleSteps.map((s) => ({
-        x: pad + (s.stepNumber / totalXSpan) * (W - pad * 2),
+        x: padX + (s.stepNumber / totalXSpan) * (W - padX * 2),
         y: toY(s.plannedEndingCapital),
       })),
     ];
@@ -219,18 +253,36 @@ export function TradingGoalsView({
       .join(" ");
 
     const actualPts = [
-      { x: pad, y: toY(activeGoal.startingCapital) },
+      {
+        x: padX,
+        y: toY(activeGoal.startingCapital),
+        step: 0,
+        val: activeGoal.startingCapital,
+      },
       ...completedLogs.map((gt, idx) => ({
-        x: pad + (Math.min(gt.stepNumber || idx + 1, totalXSpan) / totalXSpan) * (W - pad * 2),
+        x: padX + (Math.min(gt.stepNumber || idx + 1, totalXSpan) / totalXSpan) * (W - padX * 2),
         y: toY(gt.actualClosingCapital),
+        step: gt.stepNumber,
+        val: gt.actualClosingCapital,
       })),
     ];
     const actualPath = actualPts
       .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
       .join(" ");
 
-    return { W, H, plannedPath, actualPath, actualPts };
-  }, [activeGoal, checklistRows]);
+    const windowMaxCap = Math.max(...rawVals);
+    return {
+      W,
+      H,
+      plannedPath,
+      actualPath,
+      actualPts,
+      maxStep,
+      useLogScale,
+      windowMinCap: Math.min(...rawVals),
+      windowMaxCap,
+    };
+  }, [activeGoal, checklistRows, summary, chartScope, chartScale]);
 
   const handleCreateOrEdit = async (payload: {
     name: string;
@@ -539,38 +591,82 @@ export function TradingGoalsView({
               </div>
             </div>
 
-            {/* Dual Progress Bar */}
-            <div className="p-3.5 rounded-xl bg-surface border border-border-solid space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-soft">
-                  Capital Progress:{" "}
-                  <strong className="font-mono text-clean">
-                    {summary.overallProgressPercent.toFixed(1)}%
-                  </strong>
-                </span>
-                <span className="font-mono text-[11px] text-muted">
-                  Distance to target:{" "}
-                  <strong className="text-clean">
-                    {formatGoalMoney(summary.distanceFromTarget, activeGoal.currency)}
-                  </strong>
-                </span>
-              </div>
-              <div className="w-full h-2.5 rounded-full bg-elevated overflow-hidden">
-                <div
-                  className="h-full bg-linear-to-r from-accent to-profit rounded-full transition-all duration-300"
-                  style={{ width: `${summary.overallProgressPercent}%` }}
-                />
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-dim font-mono">
-                <span>
-                  Compounding Steps Completed: {summary.successfulCompletedTrades} /{" "}
-                  {summary.requiredTrades} ({summary.stepProgressPercent.toFixed(1)}%)
-                </span>
-                {summary.lossesLoggedCount > 0 && (
-                  <span className="text-loss">
-                    {summary.lossesLoggedCount} losing attempt(s) logged (real capital adjusted, steps preserved)
+            {/* Dual Progress Bars: Compounding Pace + Exact Rupee Capital Progress */}
+            <div className="p-3.5 rounded-xl bg-surface border border-border-solid space-y-3">
+              {/* Bar 1: Compounding Pace / Steps Completed */}
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-clean">
+                    {activeGoal.compoundingEnabled ? "Compounding Progress" : "Goal Step Progress"}:{" "}
+                    <strong className="font-mono text-profit">
+                      {formatGoalProgressPct(
+                        activeGoal.compoundingEnabled
+                          ? summary.compoundingProgressPercent
+                          : summary.stepProgressPercent
+                      )}
+                    </strong>
+                    <span className="text-[11px] font-mono text-muted ml-1.5">
+                      ({summary.successfulCompletedTrades} / {summary.requiredTrades} wins)
+                    </span>
                   </span>
-                )}
+                  <span className="font-mono text-[11px] text-muted">
+                    Distance to target:{" "}
+                    <strong className="text-clean">
+                      {formatGoalMoney(summary.distanceFromTarget, activeGoal.currency)}
+                    </strong>
+                  </span>
+                </div>
+                <div className="w-full h-2.5 rounded-full bg-elevated overflow-hidden">
+                  <div
+                    className="h-full bg-linear-to-r from-accent to-profit rounded-full transition-all duration-300"
+                    style={{
+                      width: `${
+                        (activeGoal.compoundingEnabled
+                          ? summary.compoundingProgressPercent
+                          : summary.stepProgressPercent) > 0
+                          ? `max(6px, ${(
+                              activeGoal.compoundingEnabled
+                                ? summary.compoundingProgressPercent
+                                : summary.stepProgressPercent
+                            ).toFixed(2)}%)`
+                          : "0%"
+                      }`,
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Bar 2: Nominal Rupee / Dollar Capital Progress */}
+              <div className="space-y-1 pt-2 border-t border-border/30">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                  <span className="text-muted">
+                    Nominal Capital Progress:{" "}
+                    <strong className="text-soft">
+                      {formatGoalProgressPct(summary.overallProgressPercent)}
+                    </strong>{" "}
+                    <span className="text-dim">
+                      (+{formatGoalMoney(Math.max(0, summary.currentActualCapital - summary.startingCapital), activeGoal.currency)} /{" "}
+                      {formatGoalCompactMoney(summary.targetCapital - summary.startingCapital, activeGoal.currency)} target gain)
+                    </span>
+                  </span>
+                  {summary.lossesLoggedCount > 0 && (
+                    <span className="text-loss">
+                      {summary.lossesLoggedCount} losing attempt(s) logged
+                    </span>
+                  )}
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-elevated overflow-hidden">
+                  <div
+                    className="h-full bg-ai rounded-full transition-all duration-300"
+                    style={{
+                      width: `${
+                        summary.overallProgressPercent > 0
+                          ? `max(5px, ${summary.overallProgressPercent.toFixed(3)}%)`
+                          : "0%"
+                      }`,
+                    }}
+                  />
+                </div>
               </div>
             </div>
 
@@ -638,19 +734,67 @@ export function TradingGoalsView({
             {chartGeometry && (
               <div className="p-3 rounded-xl bg-surface/70 border border-border-solid space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <span className="font-bold text-clean">
-                    Projected Compounding Plan vs. Actual Real Capital
-                  </span>
-                  <div className="flex items-center gap-3 font-mono text-[10px]">
-                    <span className="flex items-center gap-1 text-ai">
-                      <span className="w-3 border-t-2 border-dashed border-ai" /> Planned Curve
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-bold text-clean">
+                      Projected Plan vs. Actual Capital
                     </span>
-                    <span className="flex items-center gap-1 text-profit">
-                      <span className="w-3 border-t-2 border-profit" /> Actual Capital
+                    <span className="text-[10px] font-mono text-dim">
+                      (Steps 0–{chartGeometry.maxStep}
+                      {chartGeometry.useLogScale ? " · Log Scale" : ""})
                     </span>
                   </div>
+
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-card border border-border-solid text-[10px] font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => setChartScope("focus")}
+                        className={`px-2 py-0.5 rounded cursor-pointer transition-colors ${
+                          chartScope === "focus"
+                            ? "bg-accent text-white"
+                            : "text-muted hover:text-clean"
+                        }`}
+                      >
+                        Current Zoom
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setChartScope("full")}
+                        className={`px-2 py-0.5 rounded cursor-pointer transition-colors ${
+                          chartScope === "full"
+                            ? "bg-accent text-white"
+                            : "text-muted hover:text-clean"
+                        }`}
+                      >
+                        Full Plan (1→{summary.requiredTrades})
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setChartScale(chartGeometry.useLogScale ? "linear" : "log")
+                      }
+                      className={`px-2 py-0.5 rounded-lg border text-[10px] font-mono font-semibold cursor-pointer ${
+                        chartGeometry.useLogScale
+                          ? "bg-ai/15 border-ai/35 text-ai"
+                          : "bg-card border-border-solid text-muted hover:text-clean"
+                      }`}
+                    >
+                      {chartGeometry.useLogScale ? "Log Scale" : "Linear"}
+                    </button>
+
+                    <div className="flex items-center gap-2.5 font-mono text-[10px]">
+                      <span className="flex items-center gap-1 text-ai">
+                        <span className="w-3 border-t-2 border-dashed border-ai" /> Planned
+                      </span>
+                      <span className="flex items-center gap-1 text-profit">
+                        <span className="w-3 border-t-2 border-profit" /> Actual
+                      </span>
+                    </div>
+                  </div>
                 </div>
-                <div className="w-full h-32">
+                <div className="w-full h-36 relative">
                   <svg
                     viewBox={`0 0 ${chartGeometry.W} ${chartGeometry.H}`}
                     preserveAspectRatio="none"
@@ -662,24 +806,33 @@ export function TradingGoalsView({
                       stroke="#a855f7"
                       strokeWidth="1.8"
                       strokeDasharray="4 4"
-                      strokeOpacity="0.7"
+                      strokeOpacity="0.75"
                     />
                     <path
                       d={chartGeometry.actualPath}
                       fill="none"
                       stroke="#0bd07f"
-                      strokeWidth="2.5"
+                      strokeWidth="2.8"
                       strokeLinecap="round"
                     />
-                    {chartGeometry.actualPts.length > 0 && (
+                    {chartGeometry.actualPts.map((pt, idx) => (
                       <circle
-                        cx={chartGeometry.actualPts[chartGeometry.actualPts.length - 1].x}
-                        cy={chartGeometry.actualPts[chartGeometry.actualPts.length - 1].y}
-                        r="4"
+                        key={`apt-${idx}`}
+                        cx={pt.x}
+                        cy={pt.y}
+                        r={idx === chartGeometry.actualPts.length - 1 ? 4.5 : 3}
                         fill="#0bd07f"
+                        stroke="rgba(15,23,42,0.8)"
+                        strokeWidth="1"
                       />
-                    )}
+                    ))}
                   </svg>
+                  <div className="pointer-events-none absolute top-1 left-2 text-[9px] font-mono text-dim">
+                    {formatGoalCompactMoney(chartGeometry.windowMaxCap, activeGoal.currency)}
+                  </div>
+                  <div className="pointer-events-none absolute bottom-1 left-2 text-[9px] font-mono text-dim">
+                    {formatGoalCompactMoney(chartGeometry.windowMinCap, activeGoal.currency)}
+                  </div>
                 </div>
               </div>
             )}
