@@ -27,6 +27,7 @@ model User {
   aiInsights        AIInsight[]
   savedAIChats      SavedAIChat[]
   brokerConnections BrokerConnection[]
+  tradingGoals      TradingGoal[]
 
   @@map("users")
 }
@@ -151,6 +152,7 @@ model Trade {
   mistakes       MistakeTag[]
   tags           TradeTag[]
   ruleCompliance StrategyRuleCompliance[]
+  goalLinks      GoalTrade[]
 
   @@index([userId, date])
   @@index([market])
@@ -360,4 +362,57 @@ model BrokerConnection {
   @@unique([userId, broker])
   @@index([userId])
   @@map("broker_connections")
+}
+
+// Interactive Compounding Trading Goals
+model TradingGoal {
+  id                 String    @id @default(cuid())
+  userId             String
+  name               String
+  description        String?   @db.Text
+  startingCapital    Float
+  targetCapital      Float
+  profitPercent      Float
+  compoundingEnabled Boolean   @default(true)
+  currency           String    @default("INR") // INR, USD
+  status             String    @default("ACTIVE") // ACTIVE, PAUSED, COMPLETED, ARCHIVED
+  milestoneInterval  Int       @default(10)
+  customStyleJson    Json?
+  deadline           DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  goalTrades GoalTrade[]
+
+  @@index([userId, status])
+  @@map("trading_goals")
+}
+
+// Actual Recorded Executions & Linked Journal Trades per Goal
+model GoalTrade {
+  id                      String   @id @default(cuid())
+  goalId                  String
+  userId                  String
+  stepNumber              Int
+  tradeId                 String?
+  entryType               String   @default("WIN") // WIN, LOSS, BREAKEVEN, MISSED
+  countsAsSuccessfulStep  Boolean  @default(true)
+  plannedStartingCapital  Float
+  plannedProfit           Float
+  plannedEndingCapital    Float
+  actualPnl               Float    @default(0)
+  actualClosingCapital    Float
+  notes                   String?  @db.Text
+  executedAt              DateTime @default(now())
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  goal  TradingGoal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  trade Trade?      @relation(fields: [tradeId], references: [id], onDelete: SetNull)
+
+  @@unique([goalId, tradeId])
+  @@index([goalId, stepNumber])
+  @@index([userId])
+  @@map("goal_trades")
 }

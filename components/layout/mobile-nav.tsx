@@ -22,6 +22,7 @@ import {
   LogOut,
   User as UserIcon,
   Layers,
+  Target,
 } from "lucide-react";
 
 const MAIN_TABS = [
@@ -34,6 +35,7 @@ const MAIN_TABS = [
 
 const MORE_ITEMS = [
   { label: "Strategies & Playbook", href: "/strategies", icon: Layers },
+  { label: "Trading Goals", href: "/goals", icon: Target },
   { label: "AI Coach", href: "/ai-coach", icon: Sparkles },
   { label: "Settings", href: "/settings", icon: Settings },
 ];

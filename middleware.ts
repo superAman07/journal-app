@@ -17,6 +17,8 @@ export function middleware(req: NextRequest) {
     pathname.startsWith("/reviews") ||
     pathname.startsWith("/settings") ||
     pathname.startsWith("/screenshots") ||
+    pathname.startsWith("/goals") ||
+    pathname.startsWith("/strategies") ||
     pathname.startsWith("/ai-coach");
 
   if (isProtectedRoute && !token) {

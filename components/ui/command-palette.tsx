@@ -16,6 +16,7 @@ import {
   Settings,
   Image as ImageIcon,
   Layers,
+  Target,
   X,
 } from "lucide-react";
 
@@ -25,6 +26,7 @@ const COMMANDS = [
   { label: "Trade Journal", href: "/trades", icon: BookOpen, keywords: "history trades list calendar" },
   { label: "Performance & DNA", href: "/analytics", icon: BarChart3, keywords: "charts performance stats analytics dna psychology" },
   { label: "Strategies & Playbook", href: "/strategies", icon: Layers, keywords: "strategy setups rules playbook ranking" },
+  { label: "Trading Goals", href: "/goals", icon: Target, keywords: "goals compounding tracker milestones target capital" },
   { label: "AI Coach", href: "/ai-coach", icon: Sparkles, keywords: "assistant coach ai llm" },
   { label: "Settings", href: "/settings", icon: Settings, keywords: "preferences config currency" },
 ];

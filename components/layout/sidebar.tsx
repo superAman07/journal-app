@@ -20,6 +20,7 @@ import {
   User as UserIcon,
   LogOut,
   Layers,
+  Target,
 } from "lucide-react";
 import { useState } from "react";
 import { Logo } from "@/components/ui/logo";
@@ -39,6 +40,7 @@ const NAV_SECTIONS = [
     items: [
       { label: "Performance & DNA", href: "/analytics", icon: BarChart3 },
       { label: "Strategies & Playbook", href: "/strategies", icon: Layers },
+      { label: "Trading Goals", href: "/goals", icon: Target },
       { label: "AI Coach", href: "/ai-coach", icon: Sparkles },
     ],
   },
