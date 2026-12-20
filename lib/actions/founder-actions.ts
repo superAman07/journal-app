@@ -368,6 +368,11 @@ export async function reviewPaymentRequest(input: {
     const deskPath = getFounderDeskPath(session.user.email);
     if (deskPath) revalidatePath(deskPath);
     revalidatePath("/pricing");
+    revalidatePath("/");
+    revalidatePath("/ai-coach");
+    revalidatePath("/goals");
+    revalidatePath("/trades");
+    revalidatePath("/settings");
 
     return {
       success: true,
@@ -403,12 +408,22 @@ export async function manageUserSubscription(input: {
     const now = new Date();
     const deskPath = getFounderDeskPath(session.user.email);
 
+    const revalidateAllUserViews = () => {
+      if (deskPath) revalidatePath(deskPath);
+      revalidatePath("/pricing");
+      revalidatePath("/");
+      revalidatePath("/ai-coach");
+      revalidatePath("/goals");
+      revalidatePath("/trades");
+      revalidatePath("/settings");
+    };
+
     if (input.action === "RESET_AI_QUOTA") {
       await prisma.user.update({
         where: { id: target.id },
         data: { aiQuotaUsed: 0, aiQuotaWindowStart: null },
       });
-      if (deskPath) revalidatePath(deskPath);
+      revalidateAllUserViews();
       return {
         success: true,
         message: `AI 24h cooldown reset for ${target.email}.`,
@@ -425,7 +440,7 @@ export async function manageUserSubscription(input: {
         },
       });
       await logUserActivity(target.id, "PLAN_REVOKED", "Revoked by Founder");
-      if (deskPath) revalidatePath(deskPath);
+      revalidateAllUserViews();
       return { success: true, message: `Pro access revoked for ${target.email}.` };
     }
 
@@ -441,7 +456,7 @@ export async function manageUserSubscription(input: {
         },
       });
       await logUserActivity(target.id, "PLAN_GRANTED", "Lifetime Pro granted by Founder");
-      if (deskPath) revalidatePath(deskPath);
+      revalidateAllUserViews();
       return { success: true, message: `Lifetime Pro granted to ${target.email}.` };
     }
 
@@ -471,7 +486,7 @@ export async function manageUserSubscription(input: {
       `${meta.name} granted manually by Founder`
     );
 
-    if (deskPath) revalidatePath(deskPath);
+    revalidateAllUserViews();
     return {
       success: true,
       message: `${meta.name} granted to ${target.email}.`,

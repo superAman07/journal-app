@@ -150,8 +150,8 @@ export function Sidebar({
                 pathname.startsWith("/pricing")
                   ? "bg-accent-muted text-accent font-semibold"
                   : isPro
-                  ? "text-emerald-400 hover:bg-elevated"
-                  : "bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 font-semibold border border-amber-500/20"
+                  ? "text-emerald-700 dark:text-emerald-300 hover:bg-elevated font-semibold"
+                  : "bg-amber-500/15 text-amber-800 dark:text-amber-300 hover:bg-amber-500/25 font-semibold border border-amber-500/35"
               }`}
             >
               <Crown className="h-4.5 w-4.5 shrink-0" />
@@ -170,8 +170,8 @@ export function Sidebar({
                   collapsed ? "h-10 w-10 mx-auto justify-center" : "px-3 py-2"
                 } ${
                   pathname.startsWith("/console")
-                    ? "bg-amber-500/20 text-amber-300 font-semibold"
-                    : "text-amber-300/90 hover:text-amber-300 hover:bg-amber-500/10"
+                    ? "bg-amber-500/20 text-amber-800 dark:text-amber-300 font-semibold border border-amber-500/35"
+                    : "text-amber-800 dark:text-amber-300 hover:bg-amber-500/15 font-medium"
                 }`}
               >
                 <ShieldCheck className="h-4.5 w-4.5 shrink-0" />

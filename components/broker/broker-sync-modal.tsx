@@ -498,7 +498,7 @@ export function BrokerSyncModal({
   };
 
   return (
-    <div className="fixed inset-0 z-60 flex items-center justify-center p-3 sm:p-4 bg-background/85 backdrop-blur-md animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-60 flex items-center justify-center p-3 sm:p-4 bg-black/65 dark:bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
       <div className="card w-full max-w-2xl rounded-2xl border border-border shadow-2xl flex flex-col max-h-[90vh] overflow-hidden bg-card">
         {/* Header */}
         <div className="p-4 sm:p-5 border-b border-border/40 flex items-center justify-between shrink-0 bg-surface/40">

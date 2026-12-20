@@ -391,7 +391,7 @@ export function TradersCreed({ trades = [], userName }: TradersCreedProps) {
       border: "border-amber-500/35",
       glow: "from-amber-500/10 via-amber-500/5 to-card",
       accentBar: "bg-linear-to-b from-amber-400 to-amber-600",
-      badgeBg: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+      badgeBg: "bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/35",
       icon: <Shield className="h-3.5 w-3.5 text-amber-400" />,
     },
     WIN: {
@@ -575,7 +575,7 @@ export function TradersCreed({ trades = [], userName }: TradersCreedProps) {
 
       {/* ── Manage & Add Thoughts Modal ── */}
       {showManageModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-background/80 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 dark:bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
           <div className="card w-full max-w-xl rounded-2xl border border-border shadow-2xl flex flex-col max-h-[90vh] overflow-hidden bg-card">
             {/* Modal Header */}
             <div className="p-4 border-b border-border/40 flex items-center justify-between shrink-0">

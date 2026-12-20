@@ -113,17 +113,29 @@ export async function submitUtrPaymentProof(input: {
     };
   }
 
-  const created = await prisma.subscriptionPaymentRequest.create({
-    data: {
-      userId: session.user.id,
-      plan: planMeta.id,
-      amountInr: planMeta.priceInr,
-      utrNumber: cleanUtr,
-      payerUpiId: input.payerUpiId?.trim().slice(0, 80) || null,
-      notes: input.notes?.trim().slice(0, 240) || null,
-      status: "PENDING",
-    },
-  });
+  let created;
+  try {
+    created = await prisma.subscriptionPaymentRequest.create({
+      data: {
+        userId: session.user.id,
+        plan: planMeta.id,
+        amountInr: planMeta.priceInr,
+        utrNumber: cleanUtr,
+        payerUpiId: input.payerUpiId?.trim().slice(0, 80) || null,
+        notes: input.notes?.trim().slice(0, 240) || null,
+        status: "PENDING",
+      },
+    });
+  } catch (err: any) {
+    if (err?.code === "P2002") {
+      return {
+        success: false,
+        message:
+          "This UTR / Reference ID has already been submitted. Each UPI payment reference can only be used once.",
+      };
+    }
+    throw err;
+  }
 
   await logUserActivity(
     session.user.id,

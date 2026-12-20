@@ -855,7 +855,7 @@ export function AIVisualTradeDraft(props: VisualTradeDraftProps) {
                     );
                   }}
                   title="Click to toggle stage: Before Entry / During Trade / After Exit"
-                  className="absolute top-1 left-1 bg-background/85 backdrop-blur-xs px-1.5 py-0.5 rounded text-[8px] font-mono font-bold text-clean border border-border/40 hover:border-accent cursor-pointer transition-colors"
+                  className="absolute top-1 left-1 bg-surface/90 backdrop-blur-xs px-1.5 py-0.5 rounded text-[8px] font-mono font-bold text-clean border border-border/40 hover:border-accent cursor-pointer transition-colors"
                 >
                   {ss.stage === "BEFORE_ENTRY"
                     ? "🟡 Before"
@@ -871,7 +871,7 @@ export function AIVisualTradeDraft(props: VisualTradeDraftProps) {
                     setScreenshots((prev) => prev.filter((_, idx) => idx !== sIdx));
                   }}
                   title="Remove screenshot from journal"
-                  className="absolute top-1 right-1 h-5 w-5 rounded-full bg-background/90 text-muted hover:text-loss hover:bg-loss/20 flex items-center justify-center opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer border border-border/40"
+                  className="absolute top-1 right-1 h-5 w-5 rounded-full bg-surface/95 text-muted hover:text-loss hover:bg-loss/20 flex items-center justify-center opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer border border-border/40"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -979,7 +979,7 @@ export function AIVisualTradeDraft(props: VisualTradeDraftProps) {
       {previewScreenshotUrl && (
         <div
           onClick={() => setPreviewScreenshotUrl(null)}
-          className="fixed inset-0 z-70 flex items-center justify-center p-4 bg-background/90 backdrop-blur-md animate-in fade-in cursor-zoom-out"
+          className="fixed inset-0 z-70 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in cursor-zoom-out"
         >
           <div
             className="relative max-w-4xl max-h-[85vh] flex flex-col items-center"

@@ -43,7 +43,7 @@ export function Header({
             {isVipFounder(session.user.email) ? (
               <Link
                 href={founderPath || "/pricing"}
-                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase tracking-wider bg-amber-500/10 text-amber-500 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-500/20 select-none shadow-[0_0_12px_rgba(245,158,11,0.12)]"
+                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase tracking-wider bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/35 hover:bg-amber-500/25 select-none shadow-[0_0_12px_rgba(245,158,11,0.12)]"
                 title="Open Private Founder Console"
               >
                 <span>👑</span>
@@ -52,7 +52,7 @@ export function Header({
             ) : !isPro ? (
               <Link
                 href="/pricing"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30 hover:bg-amber-500/25 transition-colors"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/40 hover:bg-amber-500/25 transition-colors"
                 title="Upgrade to TradingOS Pro"
               >
                 <Crown className="h-3.5 w-3.5" />

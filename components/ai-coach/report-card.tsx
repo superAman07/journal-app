@@ -92,8 +92,8 @@ export function ReportCard({ isPro = true }: { isPro?: boolean } = {}) {
   if (!isPro) {
     return (
       <div className="card p-8 sm:p-12 text-center space-y-4 rounded-2xl border border-amber-500/30 bg-card shadow-sm max-w-xl mx-auto mt-4">
-        <div className="mx-auto h-14 w-14 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center">
-          <Crown className="h-7 w-7 text-amber-400" />
+        <div className="mx-auto h-14 w-14 rounded-2xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center">
+          <Crown className="h-7 w-7 text-amber-700 dark:text-amber-300" />
         </div>
         <div className="space-y-1.5">
           <h3 className="text-lg font-bold text-clean">

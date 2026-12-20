@@ -128,8 +128,8 @@ export function MobileNav({
                   pathname.startsWith("/pricing")
                     ? "bg-accent-muted text-accent font-bold border border-accent/20"
                     : isPro
-                    ? "text-emerald-400 hover:bg-elevated"
-                    : "text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 font-semibold"
+                    ? "text-emerald-700 dark:text-emerald-300 hover:bg-elevated font-semibold"
+                    : "text-amber-800 dark:text-amber-300 bg-amber-500/15 hover:bg-amber-500/25 font-semibold"
                 }`}
               >
                 <Crown className="h-5 w-5" />
@@ -142,7 +142,7 @@ export function MobileNav({
                 <Link
                   href={founderPath}
                   onClick={() => setMoreOpen(false)}
-                  className="flex flex-col items-center gap-1.5 p-4 rounded-xl transition-all cursor-pointer text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 font-semibold"
+                  className="flex flex-col items-center gap-1.5 p-4 rounded-xl transition-all cursor-pointer text-amber-800 dark:text-amber-300 bg-amber-500/15 hover:bg-amber-500/25 font-semibold"
                 >
                   <ShieldCheck className="h-5 w-5" />
                   <span className="text-[11px] font-medium">Founder Desk</span>

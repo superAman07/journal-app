@@ -75,10 +75,6 @@ export function TradingGoalsView({
     title: string;
     description: string;
   }>({ open: false, title: "", description: "" });
-  const nonArchivedGoalsCount = useMemo(
-    () => initialGoals.filter((g) => g.status !== "ARCHIVED").length,
-    [initialGoals]
-  );
   const { rate: usdInrRate } = useExchangeRate();
   const [goals, setGoals] = useState<TradingGoalDTO[]>(initialGoals);
   const [statusFilter, setStatusFilter] = useState<"ALL" | GoalStatus>("ACTIVE");
@@ -1152,7 +1148,7 @@ export function TradingGoalsView({
                                     description: `Free plan lets you inspect the full plan and log steps 1–${FREE_MAX_GOAL_STEPS}. Upgrade to Pro to record and track all ${summary.requiredTrades} steps to your target!`,
                                   })
                                 }
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 border border-amber-500/30 text-[11px] font-semibold cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-500/35 text-[11px] font-semibold cursor-pointer"
                               >
                                 <Lock className="h-3 w-3" /> Pro
                               </button>
@@ -1276,7 +1272,7 @@ export function TradingGoalsView({
                               description: `Free plan supports steps 1–${FREE_MAX_GOAL_STEPS}. Upgrade to Pro to track steps beyond #15.`,
                             })
                           }
-                          className="w-full py-1.5 rounded-lg bg-amber-500/15 text-amber-400 border border-amber-500/30 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                          className="w-full py-1.5 rounded-lg bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/35 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <Lock className="h-3.5 w-3.5" />
                           <span>Unlock Step #{row.stepNumber} with Pro</span>

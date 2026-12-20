@@ -44,7 +44,7 @@ function parseInlineTokens(text: string): React.ReactNode[] {
           key={key++}
           className={`font-mono text-[11px] px-1.5 py-0.5 rounded border inline-block my-0.5 ${
             isNegative
-              ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+              ? "bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/35"
               : "bg-elevated text-soft border-border/40"
           }`}
         >

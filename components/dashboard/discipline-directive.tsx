@@ -149,7 +149,7 @@ export function DisciplineDirective({ trades = [], userName }: DisciplineDirecti
           </h2>
           <p className="text-[11px] sm:text-xs lg:text-sm text-soft leading-relaxed max-w-3xl">
             You respected your plan and took a defined exit. Getting wicked out before a target is a regular part of market volatility.{" "}
-            <span className="text-amber-300 font-bold">Your victory today is that you did NOT revenge trade.</span>{" "}
+            <span className="text-amber-800 dark:text-amber-300 font-bold">Your victory today is that you did NOT revenge trade.</span>{" "}
             Your capital and psychology are intact for tomorrow.
           </p>
         </div>

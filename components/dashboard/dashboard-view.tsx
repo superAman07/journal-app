@@ -22,11 +22,13 @@ import { formatPnlWithCurrency, formatAggregatedPnl, convertPnlToInr } from "@/l
 import { DisciplineDirective } from "@/components/dashboard/discipline-directive";
 import { TradersCreed } from "@/components/dashboard/traders-creed";
 import { BrokerSyncModal } from "@/components/broker/broker-sync-modal";
+import { ProUpgradeModal } from "@/components/subscription/pro-upgrade-modal";
 import { TraderJourneyCurve } from "@/components/analytics/trader-journey-curve";
 
 interface DashboardViewProps {
   userName?: string | null;
   isAuthed?: boolean;
+  isPro?: boolean;
   initialTrades?: TradeItem[] | any[];
   initialMetrics?: DashboardMetrics | any | null;
 }
@@ -42,6 +44,7 @@ type MarketTicker = {
 export function DashboardView({
   userName,
   isAuthed,
+  isPro = false,
   initialTrades = [],
   initialMetrics = null,
 }: DashboardViewProps) {
@@ -144,6 +147,7 @@ export function DashboardView({
   const [chartOpen, setChartOpen] = useState(false);
   const [selectedChart, setSelectedChart] = useState("NIFTY");
   const [showBrokerSync, setShowBrokerSync] = useState(false);
+  const [showBrokerProModal, setShowBrokerProModal] = useState(false);
 
   useEffect(() => {
     const fetchPrices = async () => {
@@ -198,7 +202,13 @@ export function DashboardView({
 
         <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
           <button
-            onClick={() => setShowBrokerSync(true)}
+            onClick={() => {
+              if (!isPro) {
+                setShowBrokerProModal(true);
+                return;
+              }
+              setShowBrokerSync(true);
+            }}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface border border-accent/40 text-accent text-xs font-semibold hover:bg-accent/10 transition-all cursor-pointer shadow-xs"
             title="Auto-Sync Trades from Angel One, Dhan, or CSV"
           >
@@ -508,6 +518,13 @@ export function DashboardView({
       <BrokerSyncModal
         isOpen={showBrokerSync}
         onClose={() => setShowBrokerSync(false)}
+      />
+
+      <ProUpgradeModal
+        open={showBrokerProModal}
+        onClose={() => setShowBrokerProModal(false)}
+        title="Broker Auto-Sync (Angel One & Dhan)"
+        description="Connecting Angel One SmartAPI & Dhan for automated 1-click tradebook sync is a Pro feature."
       />
     </div>
   );

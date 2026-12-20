@@ -1665,16 +1665,16 @@ export function AIChatInterface({
               href="/pricing"
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-bold border transition-colors shrink-0 ${
                 quota.isCooldown
-                  ? "bg-amber-500/15 border-amber-500/40 text-amber-300"
+                  ? "bg-amber-500/15 border-amber-500/40 text-amber-800 dark:text-amber-300"
                   : quota.remaining === 1
-                  ? "bg-rose-500/10 border-rose-500/30 text-rose-300"
+                  ? "bg-rose-500/12 border-rose-500/35 text-rose-700 dark:text-rose-300"
                   : "bg-surface border-border-solid text-soft hover:border-amber-500/40"
               }`}
               title="Free tier includes 3 valid AI chats per 24 hours. Provider errors do not count against your limit."
             >
               {quota.isCooldown ? (
                 <>
-                  <Clock className="h-3 w-3 text-amber-400" />
+                  <Clock className="h-3 w-3 text-amber-700 dark:text-amber-400" />
                   <span>
                     0/3 · Reset{" "}
                     {quota.resetAtIso
@@ -2571,9 +2571,9 @@ export function AIChatInterface({
 
           {/* Attached Excel / Backtest File Preview Card */}
           {!isPro && quota && !quota.isUnlimited && quota.isCooldown && (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 sm:p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs">
-              <div className="flex items-center gap-2 text-amber-200">
-                <Clock className="h-4 w-4 text-amber-400 shrink-0" />
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 sm:p-3 rounded-xl bg-amber-500/12 border border-amber-500/35 text-xs">
+              <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200">
+                <Clock className="h-4 w-4 text-amber-700 dark:text-amber-400 shrink-0" />
                 <span>
                   Daily 3/3 free AI messages used. Next reset in{" "}
                   <strong>
@@ -2722,7 +2722,7 @@ export function AIChatInterface({
       {previewFileModal && (
         <div
           onClick={() => setPreviewFileModal(null)}
-          className="fixed inset-0 z-60 flex items-center justify-center p-3 sm:p-4 bg-background/85 backdrop-blur-md animate-in fade-in duration-150"
+          className="fixed inset-0 z-60 flex items-center justify-center p-3 sm:p-4 bg-black/65 dark:bg-black/80 backdrop-blur-md animate-in fade-in duration-150"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -2797,7 +2797,7 @@ export function AIChatInterface({
       {previewModalUrl && (
         <div
           onClick={() => setPreviewModalUrl(null)}
-          className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-background/90 backdrop-blur-md animate-in fade-in duration-150 cursor-zoom-out"
+          className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/75 dark:bg-black/85 backdrop-blur-md animate-in fade-in duration-150 cursor-zoom-out"
         >
           <div className="relative max-w-5xl max-h-[90vh] flex flex-col items-center" onClick={(e) => e.stopPropagation()}>
             <img
@@ -2828,7 +2828,7 @@ export function AIChatInterface({
 
       {/* Saved Coaching Sessions Modal */}
       {showSavedModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-background/80 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 dark:bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
           <div className="card w-full max-w-lg rounded-2xl border border-border shadow-2xl flex flex-col max-h-[85vh] overflow-hidden bg-card">
             {/* Modal Header */}
             <div className="p-4 border-b border-border/40 flex items-center justify-between shrink-0">
@@ -2950,7 +2950,7 @@ export function AIChatInterface({
 
       {/* AI Second Brain (Cross-Chat Persistent Memory) Modal */}
       {showBrainModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-background/80 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 dark:bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
           <div className="card w-full max-w-2xl rounded-2xl border border-ai/30 shadow-2xl flex flex-col max-h-[86vh] overflow-hidden bg-card">
             {/* Modal Header */}
             <div className="p-4 border-b border-border/40 flex items-center justify-between shrink-0">
