@@ -1575,6 +1575,11 @@ export function AIChatInterface({
         : "I just got stopped out by a single tick wick at the bottom and the market exploded in my direction. I feel sick and want to enter again. Talk me down.",
     },
     {
+      label: "🎯 Goal & Compounding Check",
+      prompt:
+        "Review my active Compounding Trading Goals from the database: evaluate my current actual capital vs. the planned curve (ahead or behind), tell me my exact next step profit target, and advise how I should manage risk right now.",
+    },
+    {
       label: "📉 Losing streak review",
       prompt: "I am currently in a losing streak. Examine my recent trade history from the DB and give me an honest, objective diagnosis: Is my setup failing, or is this standard market friction?",
     },

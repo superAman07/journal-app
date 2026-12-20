@@ -4,6 +4,12 @@ import {
   BrainMemoryItem,
 } from "@/lib/services/ai-brain-service";
 import { AI_AGENT_PROFILES, AIAgentProfile } from "@/lib/services/ai-agents";
+import {
+  buildGoalChecklistAndMetrics,
+  formatGoalMoney,
+  formatGoalProgressPct,
+  type RecordedGoalTrade,
+} from "@/lib/utils/compounding";
 
 export interface AIChatMessage {
   role: "user" | "assistant" | "system";
@@ -31,6 +37,7 @@ export async function getUserTradingContext(userId: string, queryText = "") {
       strategies,
       distinctSetups,
       brainMemories,
+      tradingGoals,
     ] = await Promise.all([
       prisma.user.findUnique({
         where: { id: userId },
@@ -87,7 +94,83 @@ export async function getUserTradingContext(userId: string, queryText = "") {
         distinct: ["setup"],
       }),
       recallRelevantBrainMemories(userId, queryText, 10),
+      prisma.tradingGoal.findMany({
+        where: { userId, status: { not: "ARCHIVED" } },
+        include: {
+          goalTrades: {
+            orderBy: [{ executedAt: "asc" }, { createdAt: "asc" }],
+            include: {
+              trade: {
+                select: {
+                  id: true,
+                  instrument: true,
+                  market: true,
+                  outcome: true,
+                  pnl: true,
+                  date: true,
+                  setup: true,
+                },
+              },
+            },
+          },
+        },
+        orderBy: { updatedAt: "desc" },
+        take: 10,
+      }),
     ]);
+
+    const formattedGoals = tradingGoals.map((g) => {
+      const logs: RecordedGoalTrade[] = (g.goalTrades || []).map((gt) => ({
+        id: gt.id,
+        goalId: gt.goalId,
+        stepNumber: Number(gt.stepNumber),
+        tradeId: gt.tradeId ?? null,
+        entryType: gt.entryType,
+        countsAsSuccessfulStep: Boolean(gt.countsAsSuccessfulStep),
+        plannedStartingCapital: Number(gt.plannedStartingCapital),
+        plannedProfit: Number(gt.plannedProfit),
+        plannedEndingCapital: Number(gt.plannedEndingCapital),
+        actualPnl: Number(gt.actualPnl),
+        actualClosingCapital: Number(gt.actualClosingCapital),
+        notes: gt.notes ?? null,
+        executedAt: gt.executedAt.toISOString(),
+        linkedTrade: gt.trade
+          ? {
+              id: gt.trade.id,
+              instrument: gt.trade.instrument,
+              market: gt.trade.market,
+              outcome: gt.trade.outcome,
+              pnl: Number(gt.trade.pnl),
+              date: gt.trade.date.toISOString(),
+              setup: gt.trade.setup,
+            }
+          : null,
+      }));
+
+      const reconciled = buildGoalChecklistAndMetrics(
+        {
+          startingCapital: Number(g.startingCapital),
+          targetCapital: Number(g.targetCapital),
+          profitPercent: Number(g.profitPercent),
+          compoundingEnabled: Boolean(g.compoundingEnabled),
+          milestoneInterval: Number(g.milestoneInterval || 10),
+          customStyleJson: (g.customStyleJson as any) || null,
+        },
+        logs
+      );
+
+      return {
+        id: g.id,
+        name: g.name,
+        status: g.status,
+        currency: g.currency,
+        compoundingEnabled: g.compoundingEnabled,
+        profitPercent: g.profitPercent,
+        description: g.description,
+        summary: reconciled.summary,
+        recentGoalLogs: logs.slice(-5),
+      };
+    });
 
     const rawFirstName = (userProfile?.name || "").trim().split(/\s+/)[0] || "";
     const traderFirstName = rawFirstName
@@ -194,6 +277,7 @@ export async function getUserTradingContext(userId: string, queryText = "") {
       strategies: userStrategies,
       recordedSetups,
       brainMemories,
+      tradingGoals: formattedGoals,
     };
   } catch (error) {
     console.error("[getUserTradingContext] Error:", error);
@@ -235,6 +319,7 @@ export function buildTradingSystemPrompt(
     !context ||
     (context.totalLifetimeTrades === 0 &&
       (!context.strategies || context.strategies.length === 0) &&
+      (!context.tradingGoals || context.tradingGoals.length === 0) &&
       (!context.brainMemories || context.brainMemories.length === 0));
 
   let contextSummary = "No trade context available for this user yet.";
@@ -289,9 +374,75 @@ export function buildTradingSystemPrompt(
             .join("\n")
         : "  No cross-chat memories recorded yet. As you chat, upload backtests, or analyze trades, I will automatically remember key insights here.";
 
+    const goalsList = Array.isArray(context.tradingGoals) ? context.tradingGoals : [];
+    const goalsSummary =
+      goalsList.length > 0
+        ? goalsList
+            .map((g: any, idx: number) => {
+              const s = g.summary;
+              const cur = g.currency || "INR";
+              const paceLabel =
+                s.aheadBehindPlanDelta >= 0
+                  ? `Ahead +${formatGoalMoney(s.aheadBehindPlanDelta, cur)}`
+                  : `Behind ${formatGoalMoney(s.aheadBehindPlanDelta, cur)}`;
+              const nextStepStr = s.nextPendingStep
+                ? `Trade #${s.nextPendingStep.stepNumber} (Planned Start: ${formatGoalMoney(
+                    s.nextPendingStep.plannedStartingCapital,
+                    cur
+                  )}, Target +${g.profitPercent}% = +${formatGoalMoney(
+                    s.nextPendingStep.expectedProfit,
+                    cur
+                  )}, End: ${formatGoalMoney(s.nextPendingStep.plannedEndingCapital, cur)})`
+                : "Target Completed";
+              const nextMileStr = s.nextMilestoneStep
+                ? `Trade #${s.nextMilestoneStep.stepNumber} (${formatGoalMoney(
+                    s.nextMilestoneStep.plannedEndingCapital,
+                    cur
+                  )})`
+                : "None remaining";
+              const recentLogsStr =
+                g.recentGoalLogs && g.recentGoalLogs.length > 0
+                  ? g.recentGoalLogs
+                      .map(
+                        (l: RecordedGoalTrade) =>
+                          `#${l.stepNumber} [${l.entryType}] ${l.actualPnl >= 0 ? "+" : ""}${formatGoalMoney(
+                            l.actualPnl,
+                            cur
+                          )} -> Bal ${formatGoalMoney(l.actualClosingCapital, cur)}${
+                            l.linkedTrade ? ` (${l.linkedTrade.instrument})` : ""
+                          }${l.notes ? ` "${l.notes}"` : ""}`
+                      )
+                      .join(" | ")
+                  : "No executions logged to this goal yet";
+
+              return `  ${idx + 1}. "${g.name}" [${g.status}] (${
+                g.compoundingEnabled ? `Compounding ${g.profitPercent}%/win` : `Linear ${g.profitPercent}%/win`
+              })
+     • Capital: Start ${formatGoalMoney(s.startingCapital, cur)} → Actual ${formatGoalMoney(
+                s.currentActualCapital,
+                cur
+              )} → Target ${formatGoalMoney(s.targetCapital, cur)} (Distance left: ${formatGoalMoney(
+                s.distanceFromTarget,
+                cur
+              )})
+     • Progress: ${s.successfulCompletedTrades}/${s.requiredTrades} wins (${formatGoalProgressPct(
+                g.compoundingEnabled ? s.compoundingProgressPercent : s.stepProgressPercent
+              )} pace | ${formatGoalProgressPct(s.overallProgressPercent)} nominal) | Losses logged: ${
+                s.lossesLoggedCount
+              } | ${paceLabel}
+     • Next Pending Step: ${nextStepStr} | Next Milestone: ${nextMileStr}
+     • Recent Goal Executions: ${recentLogsStr}${g.description ? `\n     • Plan Notes: ${g.description}` : ""}`;
+            })
+            .join("\n")
+        : "  No active Trading Goals configured yet (/goals).";
+
     contextSummary = `=== AI SECOND BRAIN (PERSISTENT CROSS-CHAT MEMORY & PAST BACKTESTS) ===
 ${brainSection}
 ====================================================================
+
+=== TRADER'S COMPOUNDING TRADING GOALS (STRICTLY THIS USER — /goals) ===
+${goalsSummary}
+========================================================================
 
 === TRADER'S ACTIVE PLAYBOOK & STRATEGIES (FROM DATABASE) ===
 ${strategiesSummary}
