@@ -42,6 +42,22 @@ export function clearAllCoachStorage() {
     localStorage.removeItem(AI_STORAGE_KEYS.DRAFT_USER_ID);
     localStorage.removeItem(AI_STORAGE_KEYS.SAVED_CHATS_META);
     localStorage.removeItem(AI_STORAGE_KEYS.SAVED_CHATS_LEGACY);
+    // Clean legacy unscoped personal/guardrail/broker browser caches so accounts stay isolated
+    localStorage.removeItem("trading_os_angel_creds");
+    localStorage.removeItem("trading_os_dhan_creds");
+    localStorage.removeItem("pref_currency");
+    localStorage.removeItem("pref_capital");
+    localStorage.removeItem("pref_nifty_lot");
+    localStorage.removeItem("pref_trader_name");
+    localStorage.removeItem("trading_journal_custom_creeds");
+    localStorage.removeItem("trading_journal_pinned_creed");
+    localStorage.removeItem("discipline_streak");
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith("trading_guardrail_")) {
+        localStorage.removeItem(k);
+      }
+    }
   } catch {
     // Ignore storage access failures
   }

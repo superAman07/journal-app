@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
+import { useSession } from "next-auth/react";
 import Link from "next/link";
 import {
   Shield,
@@ -21,10 +22,12 @@ interface DisciplineDirectiveProps {
 }
 
 export function DisciplineDirective({ trades = [], userName }: DisciplineDirectiveProps) {
+  const { data: session } = useSession();
+  const userId = session?.user?.id || "";
   const [mounted, setMounted] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
   const [checklist, setChecklist] = useState<{ [key: string]: boolean }>({});
-  const [streak, setStreak] = useState(3);
+  const [streak, setStreak] = useState(0);
 
   const todayStr = useMemo(() => {
     const d = new Date();
@@ -65,37 +68,46 @@ export function DisciplineDirective({ trades = [], userName }: DisciplineDirecti
 
   useEffect(() => {
     setMounted(true);
-    const lockKey = `discipline_lock_${todayStr}`;
+    setIsLocked(false);
+    setStreak(0);
+    setChecklist({});
+    if (!userId) return;
+
+    const lockKey = `discipline_lock_${userId}_${todayStr}`;
     const savedLock = localStorage.getItem(lockKey);
     if (savedLock === "true") {
       setIsLocked(true);
     }
 
-    const savedStreak = localStorage.getItem("discipline_streak");
+    const savedStreak = localStorage.getItem(`discipline_streak_${userId}`);
     if (savedStreak) {
-      setStreak(parseInt(savedStreak, 10));
+      setStreak(parseInt(savedStreak, 10) || 0);
     }
 
-    const savedChecklist = localStorage.getItem(`discipline_checklist_${todayStr}`);
+    const savedChecklist = localStorage.getItem(`discipline_checklist_${userId}_${todayStr}`);
     if (savedChecklist) {
       try {
         setChecklist(JSON.parse(savedChecklist));
       } catch {}
     }
-  }, [todayStr]);
+  }, [todayStr, userId]);
 
   const toggleCheck = (id: string) => {
     const updated = { ...checklist, [id]: !checklist[id] };
     setChecklist(updated);
-    localStorage.setItem(`discipline_checklist_${todayStr}`, JSON.stringify(updated));
+    if (userId) {
+      localStorage.setItem(`discipline_checklist_${userId}_${todayStr}`, JSON.stringify(updated));
+    }
   };
 
   const handleLockTerminal = () => {
     setIsLocked(true);
-    localStorage.setItem(`discipline_lock_${todayStr}`, "true");
     const newStreak = streak + 1;
     setStreak(newStreak);
-    localStorage.setItem("discipline_streak", newStreak.toString());
+    if (userId) {
+      localStorage.setItem(`discipline_lock_${userId}_${todayStr}`, "true");
+      localStorage.setItem(`discipline_streak_${userId}`, newStreak.toString());
+    }
   };
 
   if (!mounted) return null;

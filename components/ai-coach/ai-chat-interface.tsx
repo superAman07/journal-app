@@ -548,6 +548,15 @@ export function AIChatInterface({
       }
     } else {
       try {
+        // Strictly scope offline fallback cache to the exact authenticated userId
+        const storedUserId = localStorage.getItem(AI_STORAGE_KEYS.DRAFT_USER_ID);
+        if (!currentUserId || storedUserId !== currentUserId) {
+          if (storedUserId && currentUserId && storedUserId !== currentUserId) {
+            clearAllCoachStorage();
+          }
+          setSavedSessions([]);
+          return;
+        }
         const cached =
           localStorage.getItem(AI_STORAGE_KEYS.SAVED_CHATS_META) ||
           localStorage.getItem(AI_STORAGE_KEYS.SAVED_CHATS_LEGACY);
@@ -559,7 +568,7 @@ export function AIChatInterface({
         console.error("Error loading cached chats:", e);
       }
     }
-  }, [initialSavedChats]);
+  }, [initialSavedChats, currentUserId]);
 
   useEffect(() => {
     try {

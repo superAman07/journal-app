@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { useSession } from "next-auth/react";
 import {
   Settings as SettingsIcon,
   Shield,
@@ -37,10 +38,12 @@ import {
 } from "@/components/broker/broker-field-meta";
 
 export default function SettingsPage() {
+  const { data: session } = useSession();
+  const userId = session?.user?.id || "";
   const [currency, setCurrency] = useState("INR");
   const [startingCapital, setStartingCapital] = useState("100000");
   const [defaultNiftyLot, setDefaultNiftyLot] = useState("65");
-  const [traderName, setTraderName] = useState("Aman Vishwakarma");
+  const [traderName, setTraderName] = useState("");
   const [saved, setSaved] = useState(false);
 
   // Connected Brokers DB State
@@ -99,16 +102,20 @@ export default function SettingsPage() {
   }, []);
 
   useEffect(() => {
-    const prefCurrency = localStorage.getItem("pref_currency");
-    const prefCapital = localStorage.getItem("pref_capital");
-    const prefLot = localStorage.getItem("pref_nifty_lot");
-    const prefName = localStorage.getItem("pref_trader_name");
+    if (!userId) return;
+    const prefCurrency = localStorage.getItem(`pref_currency:${userId}`);
+    const prefCapital = localStorage.getItem(`pref_capital:${userId}`);
+    const prefLot = localStorage.getItem(`pref_nifty_lot:${userId}`);
+    const prefName = localStorage.getItem(`pref_trader_name:${userId}`);
 
     if (prefCurrency) setCurrency(prefCurrency);
     if (prefCapital) setStartingCapital(prefCapital);
     if (prefLot) setDefaultNiftyLot(prefLot);
     if (prefName) setTraderName(prefName);
+    else if (session?.user?.name) setTraderName(session.user.name);
+  }, [userId, session?.user?.name]);
 
+  useEffect(() => {
     loadBrokers();
     loadJournalTrades();
     fetch("/api/subscription")
@@ -157,10 +164,11 @@ export default function SettingsPage() {
   };
 
   const handleSave = () => {
-    localStorage.setItem("pref_currency", currency);
-    localStorage.setItem("pref_capital", startingCapital);
-    localStorage.setItem("pref_nifty_lot", defaultNiftyLot);
-    localStorage.setItem("pref_trader_name", traderName);
+    if (!userId) return;
+    localStorage.setItem(`pref_currency:${userId}`, currency);
+    localStorage.setItem(`pref_capital:${userId}`, startingCapital);
+    localStorage.setItem(`pref_nifty_lot:${userId}`, defaultNiftyLot);
+    localStorage.setItem(`pref_trader_name:${userId}`, traderName);
 
     setSaved(true);
     setTimeout(() => setSaved(false), 2500);

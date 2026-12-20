@@ -136,7 +136,7 @@ export async function submitUtrPaymentProof(input: {
   return {
     success: true,
     message:
-      "Payment reference submitted! Founder Aman Vishwakarma will verify the UTR and unlock Pro on your account.",
+      "Payment reference submitted! We will verify your UTR and unlock Pro on your account.",
     request: {
       id: created.id,
       plan: created.plan,

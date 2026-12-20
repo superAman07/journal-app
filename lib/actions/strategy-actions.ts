@@ -160,7 +160,7 @@ export async function deleteStrategy(
 
   try {
     const linkedTrades = await prisma.trade.count({
-      where: { strategyId },
+      where: { strategyId, userId: session.user.id },
     });
 
     if (linkedTrades > 0) {

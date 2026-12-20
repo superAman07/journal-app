@@ -85,7 +85,7 @@ export async function importBrokerTrades(tradesToImport: SyncedTradePreview[]) {
           market: trade.market || "Nifty Options",
           instrument: trade.instrument,
           session: sessionName,
-          setup: "A+ Reversal Protocol",
+          setup: "Broker Sync",
           bias: trade.optionType === "PUT (PE)" ? "BEARISH" : "BULLISH",
           plannedEntry: trade.actualEntry,
           stopLoss: parseFloat(defaultSL.toFixed(2)),

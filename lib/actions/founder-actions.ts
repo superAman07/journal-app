@@ -249,7 +249,7 @@ export async function updateFounderUpiConfig(input: {
     if (!/^[\w.-]{2,64}@[\w.-]{2,32}$/i.test(cleanUpiId)) {
       return {
         success: false,
-        message: "Enter a valid UPI ID (example: amanvishwakarma@okaxis).",
+        message: "Enter a valid UPI ID (example: yourname@okaxis).",
       };
     }
 

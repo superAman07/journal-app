@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
+import { useSession } from "next-auth/react";
 import {
   Brain,
   Pin,
@@ -70,6 +71,10 @@ interface TradersCreedProps {
 }
 
 export function TradersCreed({ trades = [], userName }: TradersCreedProps) {
+  const { data: session } = useSession();
+  const userId = session?.user?.id || "";
+  const customCreedsKey = userId ? `trading_journal_custom_creeds:${userId}` : "";
+  const pinnedCreedKey = userId ? `trading_journal_pinned_creed:${userId}` : "";
   const [mounted, setMounted] = useState(false);
   const [creeds, setCreeds] = useState<CreedItem[]>(DEFAULT_CREEDS);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
@@ -168,11 +173,14 @@ export function TradersCreed({ trades = [], userName }: TradersCreedProps) {
     };
   }, [trades, todayStr]);
 
-  // Load saved custom creeds and pinned ID from localStorage
+  // Load saved custom creeds and pinned ID strictly scoped to the signed-in user
   useEffect(() => {
     setMounted(true);
+    setCreeds(DEFAULT_CREEDS);
+    setPinnedId(null);
+    if (!userId) return;
     try {
-      const storedCustom = localStorage.getItem("trading_journal_custom_creeds");
+      const storedCustom = localStorage.getItem(customCreedsKey);
       if (storedCustom) {
         const parsed = JSON.parse(storedCustom);
         if (Array.isArray(parsed) && parsed.length > 0) {
@@ -180,14 +188,14 @@ export function TradersCreed({ trades = [], userName }: TradersCreedProps) {
         }
       }
 
-      const storedPinned = localStorage.getItem("trading_journal_pinned_creed");
+      const storedPinned = localStorage.getItem(pinnedCreedKey);
       if (storedPinned) {
         setPinnedId(storedPinned);
       }
     } catch (e) {
       console.error("Error loading custom creeds:", e);
     }
-  }, []);
+  }, [userId, customCreedsKey, pinnedCreedKey]);
 
   // Determine active creed
   const activeCreed = useMemo(() => {
@@ -222,10 +230,10 @@ export function TradersCreed({ trades = [], userName }: TradersCreedProps) {
   const handleTogglePin = (id: string) => {
     if (pinnedId === id) {
       setPinnedId(null);
-      localStorage.removeItem("trading_journal_pinned_creed");
+      if (pinnedCreedKey) localStorage.removeItem(pinnedCreedKey);
     } else {
       setPinnedId(id);
-      localStorage.setItem("trading_journal_pinned_creed", id);
+      if (pinnedCreedKey) localStorage.setItem(pinnedCreedKey, id);
       setManualIndex(null);
     }
   };
@@ -262,7 +270,9 @@ export function TradersCreed({ trades = [], userName }: TradersCreedProps) {
     setCreeds(updated);
 
     const customOnly = updated.filter((c) => c.isCustom);
-    localStorage.setItem("trading_journal_custom_creeds", JSON.stringify(customOnly));
+    if (customCreedsKey) {
+      localStorage.setItem(customCreedsKey, JSON.stringify(customOnly));
+    }
 
     setNewText("");
     setNewAuthor("");
@@ -274,10 +284,12 @@ export function TradersCreed({ trades = [], userName }: TradersCreedProps) {
     setCreeds(updated);
     if (pinnedId === id) {
       setPinnedId(null);
-      localStorage.removeItem("trading_journal_pinned_creed");
+      if (pinnedCreedKey) localStorage.removeItem(pinnedCreedKey);
     }
     const customOnly = updated.filter((c) => c.isCustom);
-    localStorage.setItem("trading_journal_custom_creeds", JSON.stringify(customOnly));
+    if (customCreedsKey) {
+      localStorage.setItem(customCreedsKey, JSON.stringify(customOnly));
+    }
   };
 
   const handleGenerateAIMantra = async () => {
@@ -332,10 +344,14 @@ export function TradersCreed({ trades = [], userName }: TradersCreedProps) {
     const updated = [...creeds, newCreed];
     setCreeds(updated);
     const customOnly = updated.filter((c) => c.isCustom);
-    localStorage.setItem("trading_journal_custom_creeds", JSON.stringify(customOnly));
+    if (customCreedsKey) {
+      localStorage.setItem(customCreedsKey, JSON.stringify(customOnly));
+    }
 
     setPinnedId(newCreed.id);
-    localStorage.setItem("trading_journal_pinned_creed", newCreed.id);
+    if (pinnedCreedKey) {
+      localStorage.setItem(pinnedCreedKey, newCreed.id);
+    }
     setShowManageModal(false);
   };
 
@@ -574,7 +590,7 @@ export function TradersCreed({ trades = [], userName }: TradersCreedProps) {
                       <button
                         onClick={() => {
                           setPinnedId(null);
-                          localStorage.removeItem("trading_journal_pinned_creed");
+                          if (pinnedCreedKey) localStorage.removeItem(pinnedCreedKey);
                         }}
                         className="text-[11px] text-accent font-bold hover:underline cursor-pointer"
                       >
@@ -661,7 +677,7 @@ export function TradersCreed({ trades = [], userName }: TradersCreedProps) {
                       <input
                         value={newAuthor}
                         onChange={(e) => setNewAuthor(e.target.value)}
-                        placeholder="e.g. Aman's Rule #1 / Mark Douglas"
+                        placeholder="e.g. My Rule #1 / Mark Douglas"
                         className="input-field w-full text-xs py-2"
                       />
                     </div>

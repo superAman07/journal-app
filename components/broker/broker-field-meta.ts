@@ -78,66 +78,24 @@ export function getBrokerFieldMeta(broker: SupportedBroker, fieldKey: string): B
 }
 
 /**
- * One-time silent migration of legacy browser localStorage broker credentials into encrypted PostgreSQL DB.
+ * Fetches encrypted broker connections strictly for the authenticated user from PostgreSQL.
+ * Purges any legacy unscoped browser localStorage keys so credentials can never cross accounts.
  */
 export async function fetchAndMigrateBrokerConnections(): Promise<BrokerConnectionSummary[]> {
   try {
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.removeItem("trading_os_angel_creds");
+        localStorage.removeItem("trading_os_dhan_creds");
+      } catch {
+        // ignore storage errors
+      }
+    }
+
     const res = await fetch("/api/broker/connections");
     if (!res.ok) return [];
     const data = await res.json();
-    let connections: BrokerConnectionSummary[] = Array.isArray(data.connections) ? data.connections : [];
-
-    // Silently migrate legacy localStorage Angel One creds if not yet in DB
-    const hasAngel = connections.some((c) => c.broker === "ANGEL_ONE");
-    if (!hasAngel) {
-      try {
-        const rawAngel = localStorage.getItem("trading_os_angel_creds");
-        if (rawAngel) {
-          const parsed = JSON.parse(rawAngel);
-          if (parsed?.clientCode && parsed?.password && parsed?.apiKey && parsed?.totpSecret) {
-            const saveRes = await fetch("/api/broker/connections", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ broker: "ANGEL_ONE", credentials: parsed }),
-            });
-            if (saveRes.ok) {
-              const savedJson = await saveRes.json();
-              if (savedJson.connection) connections = [...connections, savedJson.connection];
-              localStorage.removeItem("trading_os_angel_creds");
-            }
-          }
-        }
-      } catch {
-        // ignore invalid legacy entry
-      }
-    }
-
-    // Silently migrate legacy localStorage Dhan creds if not yet in DB
-    const hasDhan = connections.some((c) => c.broker === "DHAN");
-    if (!hasDhan) {
-      try {
-        const rawDhan = localStorage.getItem("trading_os_dhan_creds");
-        if (rawDhan) {
-          const parsed = JSON.parse(rawDhan);
-          if (parsed?.clientId && parsed?.accessToken) {
-            const saveRes = await fetch("/api/broker/connections", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ broker: "DHAN", credentials: parsed }),
-            });
-            if (saveRes.ok) {
-              const savedJson = await saveRes.json();
-              if (savedJson.connection) connections = [...connections, savedJson.connection];
-              localStorage.removeItem("trading_os_dhan_creds");
-            }
-          }
-        }
-      } catch {
-        // ignore invalid legacy entry
-      }
-    }
-
-    return connections;
+    return Array.isArray(data.connections) ? data.connections : [];
   } catch {
     return [];
   }
