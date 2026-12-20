@@ -222,8 +222,10 @@ export function DashboardView({
         </div>
       </div>
 
-      {/* ── Trader's Creed (Dynamic Mental Anchor) ── */}
-      <TradersCreed trades={initialTrades} userName={userName} />
+      {/* ── Optional Personal Focus Thoughts (Opt-in via Settings, private per user) ── */}
+      {isAuthed && (
+        <TradersCreed trades={initialTrades} userName={userName} />
+      )}
 
       {/* ── Big Commanding Discipline Directive & Post-Trade Challenge ── */}
       {isAuthed && (

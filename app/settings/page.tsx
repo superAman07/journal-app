@@ -24,6 +24,7 @@ import {
   FileSpreadsheet,
 } from "lucide-react";
 import { getUserTrades, clearAllUserTrades } from "@/lib/actions/trade-actions";
+import { isVipFounder } from "@/lib/auth/permissions";
 import { ExportJournalModal } from "@/components/trades/export-journal-modal";
 import { ProUpgradeModal } from "@/components/subscription/pro-upgrade-modal";
 import { useExchangeRate } from "@/lib/hooks/use-exchange-rate";
@@ -44,6 +45,7 @@ export default function SettingsPage() {
   const [startingCapital, setStartingCapital] = useState("100000");
   const [defaultNiftyLot, setDefaultNiftyLot] = useState("65");
   const [traderName, setTraderName] = useState("");
+  const [showThoughts, setShowThoughts] = useState(false);
   const [saved, setSaved] = useState(false);
 
   // Connected Brokers DB State
@@ -113,6 +115,7 @@ export default function SettingsPage() {
     if (prefLot) setDefaultNiftyLot(prefLot);
     if (prefName) setTraderName(prefName);
     else if (session?.user?.name) setTraderName(session.user.name);
+    setShowThoughts(localStorage.getItem(`pref_show_thoughts:${userId}`) === "true");
   }, [userId, session?.user?.name]);
 
   useEffect(() => {
@@ -169,9 +172,20 @@ export default function SettingsPage() {
     localStorage.setItem(`pref_capital:${userId}`, startingCapital);
     localStorage.setItem(`pref_nifty_lot:${userId}`, defaultNiftyLot);
     localStorage.setItem(`pref_trader_name:${userId}`, traderName);
+    localStorage.setItem(`pref_show_thoughts:${userId}`, String(showThoughts));
+    window.dispatchEvent(new CustomEvent("thoughts_pref_changed"));
 
     setSaved(true);
     setTimeout(() => setSaved(false), 2500);
+  };
+
+  const handleToggleThoughts = () => {
+    const next = !showThoughts;
+    setShowThoughts(next);
+    if (userId) {
+      localStorage.setItem(`pref_show_thoughts:${userId}`, String(next));
+      window.dispatchEvent(new CustomEvent("thoughts_pref_changed"));
+    }
   };
 
   const handleConnectNewBroker = async (broker: SupportedBroker) => {
@@ -669,11 +683,12 @@ export default function SettingsPage() {
               type="text"
               value={traderName}
               onChange={(e) => setTraderName(e.target.value)}
+              placeholder="Your display name"
               className="input-field font-semibold"
             />
           </div>
           <div>
-            <span className="label">Default Nifty Options Lot Size</span>
+            <span className="label">Default Options Lot Size</span>
             <input
               type="number"
               value={defaultNiftyLot}
@@ -718,6 +733,33 @@ export default function SettingsPage() {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Optional Personal Focus Thoughts Toggle (OFF by default) */}
+      <div className="card-top-accent p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <h2 className="text-sm font-semibold text-clean">
+            Personal Focus Thoughts on Dashboard
+          </h2>
+          <p className="text-[11px] text-muted leading-relaxed max-w-xl">
+            Off by default. Turn this on only if you want to display your own custom focus taglines or rules on your dashboard. No preset quotes are included — everything stays strictly private to your account.
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={showThoughts}
+          onClick={handleToggleThoughts}
+          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus:outline-none focus:ring-2 focus:ring-accent/40 ${
+            showThoughts ? "bg-accent" : "bg-elevated"
+          }`}
+        >
+          <span
+            className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+              showThoughts ? "translate-x-5" : "translate-x-0"
+            }`}
+          />
+        </button>
       </div>
 
       {/* Connected Brokers (Persistent Encrypted DB Storage) */}
@@ -878,17 +920,19 @@ export default function SettingsPage() {
         )}
       </div>
 
-      {/* Integration Status */}
-      <div className="card-top-accent card-top-accent-purple p-5 space-y-4">
-        <h2 className="text-sm font-semibold text-clean flex items-center gap-2">
-          <Key className="h-4 w-4 text-accent" /> Integration Status
-        </h2>
-        <div className="space-y-2">
-          <StatusRow icon={<Database className="h-4 w-4 text-muted" />} label="PostgreSQL Database (Prisma)" status="Connected & Active" type="profit" />
-          <StatusRow icon={<Shield className="h-4 w-4 text-muted" />} label="Google OAuth Authentication" status="Active Session" type="profit" />
-          <StatusRow icon={<Cloud className="h-4 w-4 text-muted" />} label="Chart Screenshot Storage" status="Base64 / Database Ready" type="profit" />
+      {/* Integration Status (VIP Founder / Admin Only) */}
+      {isVipFounder(session?.user?.email) && (
+        <div className="card-top-accent card-top-accent-purple p-5 space-y-4">
+          <h2 className="text-sm font-semibold text-clean flex items-center gap-2">
+            <Key className="h-4 w-4 text-accent" /> Integration Status
+          </h2>
+          <div className="space-y-2">
+            <StatusRow icon={<Database className="h-4 w-4 text-muted" />} label="PostgreSQL Database (Prisma)" status="Connected & Active" type="profit" />
+            <StatusRow icon={<Shield className="h-4 w-4 text-muted" />} label="Google OAuth Authentication" status="Active Session" type="profit" />
+            <StatusRow icon={<Cloud className="h-4 w-4 text-muted" />} label="Chart Screenshot Storage" status="Base64 / Database Ready" type="profit" />
+          </div>
         </div>
-      </div>
+      )}
 
       <ExportJournalModal
         isOpen={showExportModal}

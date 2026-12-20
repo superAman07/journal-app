@@ -1,7 +1,9 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
+import Link from "next/link";
 import { useSession } from "next-auth/react";
+import { isVipFounder } from "@/lib/auth/permissions";
 import {
   Brain,
   Pin,
@@ -34,36 +36,14 @@ export interface CreedItem {
   isCustom?: boolean;
 }
 
-const DEFAULT_CREEDS: CreedItem[] = [
-  {
-    id: "creed_loss",
-    text: "MARKET OWES ME NOTHING. MY DISCIPLINE OWES ME SURVIVAL. SURVIVAL GIVES MY EDGE TIME TO WORK. I STAY. I EXECUTE. I WIN BY NOT LOSING.",
-    author: "Survival Creed",
-    category: "LOSS",
-    categoryLabel: "🛡️ Defense & Loss Shield",
-  },
-  {
-    id: "creed_premarket",
-    text: "KARM: MY SETUP. MY RISK. MY DISCIPLINE. FAL: MARKET'S DECISION. I DO MY KARM. I LET MARKET DO ITS FAL. I STAY. I REPEAT.",
-    author: "Gita Execution Code",
-    category: "PRE_MARKET",
-    categoryLabel: "🏹 Pre-Market Focus",
-  },
-  {
-    id: "creed_win",
-    text: "Profit tab aayega jab tum usko dhoondhna band kar doge — aur sirf apna kaam karte rahoge.",
-    author: "Anti-Greed Anchor",
-    category: "WIN",
-    categoryLabel: "🧘 Profit & Anti-Greed Protection",
-  },
-  {
-    id: "creed_rule_break",
-    text: "PLAN THE TRADE. TRADE THE PLAN. ACCEPT THE OUTCOME. REPEAT.",
-    author: "Core Process Loop",
-    category: "RULE_BREAK",
-    categoryLabel: "🎯 Execution Realignment",
-  },
-];
+// No hardcoded default thoughts — users explicitly opt in via Settings and add their own.
+const LEGACY_DEFAULT_CREED_IDS = new Set([
+  "creed_loss",
+  "creed_premarket",
+  "creed_win",
+  "creed_rule_break",
+]);
+const DEFAULT_CREEDS: CreedItem[] = [];
 
 interface TradersCreedProps {
   trades?: any[];
@@ -75,7 +55,9 @@ export function TradersCreed({ trades = [], userName }: TradersCreedProps) {
   const userId = session?.user?.id || "";
   const customCreedsKey = userId ? `trading_journal_custom_creeds:${userId}` : "";
   const pinnedCreedKey = userId ? `trading_journal_pinned_creed:${userId}` : "";
+  const showThoughtsKey = userId ? `pref_show_thoughts:${userId}` : "";
   const [mounted, setMounted] = useState(false);
+  const [showThoughts, setShowThoughts] = useState(false);
   const [creeds, setCreeds] = useState<CreedItem[]>(DEFAULT_CREEDS);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [manualIndex, setManualIndex] = useState<number | null>(null);
@@ -173,32 +155,73 @@ export function TradersCreed({ trades = [], userName }: TradersCreedProps) {
     };
   }, [trades, todayStr]);
 
-  // Load saved custom creeds and pinned ID strictly scoped to the signed-in user
+  // Load opt-in preference and custom thoughts strictly scoped to the signed-in user
   useEffect(() => {
     setMounted(true);
-    setCreeds(DEFAULT_CREEDS);
+    setCreeds([]);
     setPinnedId(null);
-    if (!userId) return;
+    if (!userId) {
+      setShowThoughts(false);
+      return;
+    }
+
+    const syncPref = () => {
+      try {
+        setShowThoughts(localStorage.getItem(showThoughtsKey) === "true");
+      } catch {
+        setShowThoughts(false);
+      }
+    };
+    syncPref();
+    window.addEventListener("thoughts_pref_changed", syncPref);
+
     try {
-      const storedCustom = localStorage.getItem(customCreedsKey);
+      let storedCustom = localStorage.getItem(customCreedsKey);
+
+      // Preserve ONLY the Founder's previously customized thoughts on their own browser (never defaults, never for other users)
+      if (!storedCustom && isVipFounder(session?.user?.email)) {
+        const legacyRaw = localStorage.getItem("trading_journal_custom_creeds");
+        if (legacyRaw) {
+          const legacyParsed = JSON.parse(legacyRaw);
+          if (Array.isArray(legacyParsed)) {
+            const customOnly = legacyParsed.filter(
+              (c: any) => c && !LEGACY_DEFAULT_CREED_IDS.has(String(c.id))
+            );
+            if (customOnly.length > 0) {
+              storedCustom = JSON.stringify(customOnly);
+              localStorage.setItem(customCreedsKey, storedCustom);
+            }
+          }
+        }
+      }
+
       if (storedCustom) {
         const parsed = JSON.parse(storedCustom);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setCreeds([...DEFAULT_CREEDS, ...parsed]);
+        if (Array.isArray(parsed)) {
+          const cleaned = parsed.filter(
+            (c: any) => c && !LEGACY_DEFAULT_CREED_IDS.has(String(c.id))
+          );
+          setCreeds(cleaned);
         }
       }
 
       const storedPinned = localStorage.getItem(pinnedCreedKey);
-      if (storedPinned) {
+      if (storedPinned && !LEGACY_DEFAULT_CREED_IDS.has(storedPinned)) {
         setPinnedId(storedPinned);
       }
     } catch (e) {
       console.error("Error loading custom creeds:", e);
     }
-  }, [userId, customCreedsKey, pinnedCreedKey]);
 
-  // Determine active creed
-  const activeCreed = useMemo(() => {
+    return () => {
+      window.removeEventListener("thoughts_pref_changed", syncPref);
+    };
+  }, [userId, customCreedsKey, pinnedCreedKey, showThoughtsKey, session?.user?.email]);
+
+  // Determine active creed (undefined when user has not added any thoughts yet)
+  const activeCreed = useMemo<CreedItem | null>(() => {
+    if (creeds.length === 0) return null;
+
     // 1. If user is manually cycling through creeds
     if (manualIndex !== null && creeds[manualIndex]) {
       return creeds[manualIndex];
@@ -215,14 +238,18 @@ export function TradersCreed({ trades = [], userName }: TradersCreedProps) {
     return matching || creeds[0];
   }, [creeds, manualIndex, pinnedId, stateCategory]);
 
-  const currentIndex = creeds.findIndex((c) => c.id === activeCreed.id);
+  const currentIndex = activeCreed
+    ? creeds.findIndex((c) => c.id === activeCreed.id)
+    : -1;
 
   const handleNext = () => {
+    if (creeds.length === 0) return;
     const nextIdx = (currentIndex + 1) % creeds.length;
     setManualIndex(nextIdx);
   };
 
   const handlePrev = () => {
+    if (creeds.length === 0) return;
     const prevIdx = (currentIndex - 1 + creeds.length) % creeds.length;
     setManualIndex(prevIdx);
   };
@@ -355,9 +382,10 @@ export function TradersCreed({ trades = [], userName }: TradersCreedProps) {
     setShowManageModal(false);
   };
 
-  if (!mounted) return null;
+  if (!mounted || !userId || !showThoughts) return null;
 
   // Style configurations based on active category
+  const activeCategory = activeCreed?.category || "GENERAL";
   const themeStyles = {
     LOSS: {
       border: "border-amber-500/35",
@@ -394,7 +422,7 @@ export function TradersCreed({ trades = [], userName }: TradersCreedProps) {
       badgeBg: "bg-ai-muted text-ai border-ai/30",
       icon: <Sparkles className="h-3.5 w-3.5 text-ai" />,
     },
-  }[activeCreed.category] || {
+  }[activeCategory] || {
     border: "border-border/40",
     glow: "from-card-accent to-card",
     accentBar: "bg-accent",
@@ -402,12 +430,42 @@ export function TradersCreed({ trades = [], userName }: TradersCreedProps) {
     icon: <Brain className="h-3.5 w-3.5 text-accent" />,
   };
 
-  const isPinned = pinnedId === activeCreed.id;
+  const isPinned = Boolean(activeCreed && pinnedId === activeCreed.id);
   const isAuto = !isPinned && manualIndex === null;
 
   return (
     <>
-      {/* ── Main Dynamic Creed Banner ── */}
+      {/* ── Main Dynamic Creed Banner (Blank neutral tagline when user has 0 custom thoughts) ── */}
+      {!activeCreed ? (
+        <div className="rounded-2xl border border-dashed border-border-solid bg-card/60 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5 min-w-0">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-accent">
+              Personal Focus Thoughts
+            </span>
+            <p className="text-xs sm:text-sm text-muted">
+              Add your own personal tagline, rule, or reminder — private to your account.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setModalTab("add");
+                setShowManageModal(true);
+              }}
+              className="btn-primary text-xs py-1.5! px-3! cursor-pointer inline-flex items-center gap-1.5"
+            >
+              <Plus className="h-3.5 w-3.5" /> Add Thought
+            </button>
+            <Link
+              href="/settings"
+              className="text-[11px] text-muted hover:text-clean px-2 py-1 rounded-lg hover:bg-elevated transition-colors"
+            >
+              Turn Off
+            </Link>
+          </div>
+        </div>
+      ) : (
       <div
         className={`relative overflow-hidden rounded-2xl border ${themeStyles.border} bg-linear-to-r ${themeStyles.glow} p-4 sm:p-5 shadow-lg transition-all duration-300 group`}
       >
@@ -513,6 +571,7 @@ export function TradersCreed({ trades = [], userName }: TradersCreedProps) {
           </div>
         </div>
       </div>
+      )}
 
       {/* ── Manage & Add Thoughts Modal ── */}
       {showManageModal && (
@@ -599,7 +658,20 @@ export function TradersCreed({ trades = [], userName }: TradersCreedProps) {
                     )}
                   </div>
 
-                  {creeds.map((creed) => {
+                  {creeds.length === 0 ? (
+                    <div className="p-6 rounded-xl border border-dashed border-border-solid bg-surface/40 text-center space-y-2">
+                      <p className="text-xs sm:text-sm text-muted">
+                        No personal thoughts saved yet. Add your own focus tagline or rule to show it on your dashboard.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setModalTab("add")}
+                        className="btn-primary text-xs py-1.5! px-3! cursor-pointer inline-flex items-center gap-1"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> Add Your First Thought
+                      </button>
+                    </div>
+                  ) : creeds.map((creed) => {
                     const isItemPinned = pinnedId === creed.id;
                     return (
                       <div
@@ -647,7 +719,7 @@ export function TradersCreed({ trades = [], userName }: TradersCreedProps) {
                         {creed.author && (
                           <div className="text-[10px] text-muted font-mono flex items-center justify-between">
                             <span>— {creed.author}</span>
-                            {creed.id === activeCreed.id && (
+                            {activeCreed && creed.id === activeCreed.id && (
                               <span className="text-ai font-bold">● Active on Dashboard</span>
                             )}
                           </div>
