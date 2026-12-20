@@ -232,6 +232,11 @@ TONE: Calm, incisive, authoritative—like a seasoned prop-desk partner mentorin
 Write in clean paragraphs, not excessive markdown. Keep it natural and easy to read. Around 400-600 words total.`;
 }
 
+import {
+  getUserEntitlements,
+} from "@/lib/services/subscription-service";
+import { logUserActivity } from "@/lib/services/activity-service";
+
 const hasGeminiKey = () => {
   const k = process.env.GEMINI_API_KEY;
   return Boolean(k && !k.startsWith("your_") && k.length > 10);
@@ -247,6 +252,17 @@ export async function POST(req: Request) {
     const session = await auth();
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const entitlements = await getUserEntitlements(session.user.id);
+    if (!entitlements?.isPro) {
+      return NextResponse.json(
+        {
+          error: "Pro subscription required to generate AI Trading Report Cards.",
+          code: "PRO_REQUIRED",
+        },
+        { status: 403 }
+      );
     }
 
     const body = await req.json();
@@ -338,6 +354,8 @@ export async function POST(req: Request) {
         message: `AI providers unavailable: ${errors.join("; ")}. Metrics are still computed above.`,
       });
     }
+
+    logUserActivity(session.user.id, "AI_REPORT", `${periodLabel} Report Card`);
 
     return NextResponse.json({
       success: true,

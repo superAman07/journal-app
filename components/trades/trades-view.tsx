@@ -9,6 +9,7 @@ import { TradeDetailModal } from "@/components/trades/trade-detail-modal";
 import { EditTradeModal } from "@/components/trades/edit-trade-modal";
 import { BrokerSyncModal } from "@/components/broker/broker-sync-modal";
 import { ExportJournalModal } from "@/components/trades/export-journal-modal";
+import { ProUpgradeModal } from "@/components/subscription/pro-upgrade-modal";
 import { TradeFilters, TradeFilterState } from "@/components/trades/trade-filters";
 import { useExchangeRate } from "@/lib/hooks/use-exchange-rate";
 import {
@@ -20,13 +21,24 @@ import {
 } from "@/lib/utils/currency";
 import { TradeCalendar } from "@/components/trades/trade-calendar";
 
-export function TradesView({ initialTrades }: { initialTrades: any[] }) {
+export function TradesView({
+  initialTrades,
+  isPro = true,
+}: {
+  initialTrades: any[];
+  isPro?: boolean;
+}) {
   const [selectedTradeForDetail, setSelectedTradeForDetail] = useState<any | null>(null);
   const [selectedTradeForEdit, setSelectedTradeForEdit] = useState<any | null>(null);
   const [collapsedMonths, setCollapsedMonths] = useState<Record<string, boolean>>({});
   const [viewMode, setViewMode] = useState<"calendar" | "list">("calendar");
   const [showBrokerSync, setShowBrokerSync] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
+  const [proModalFeature, setProModalFeature] = useState<{
+    open: boolean;
+    title: string;
+    description: string;
+  }>({ open: false, title: "", description: "" });
   const { rate, loading: rateLoading } = useExchangeRate();
 
   const [filters, setFilters] = useState<TradeFilterState>({
@@ -202,7 +214,18 @@ export function TradesView({ initialTrades }: { initialTrades: any[] }) {
         <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
           {initialTrades.length > 0 && (
             <button
-              onClick={() => setShowExportModal(true)}
+              onClick={() => {
+                if (!isPro) {
+                  setProModalFeature({
+                    open: true,
+                    title: "Multi-Format Journal Export (Pro)",
+                    description:
+                      "Exporting your complete trade journal to Excel (.xlsx), CSV, PDF, and JSON with all metrics & emotions requires a Pro subscription.",
+                  });
+                  return;
+                }
+                setShowExportModal(true);
+              }}
               className="btn-secondary text-xs cursor-pointer flex items-center gap-1.5"
               title="Export complete trade journal (Excel, CSV, PDF, JSON)"
             >
@@ -232,7 +255,18 @@ export function TradesView({ initialTrades }: { initialTrades: any[] }) {
             </div>
           )}
           <button
-            onClick={() => setShowBrokerSync(true)}
+            onClick={() => {
+              if (!isPro) {
+                setProModalFeature({
+                  open: true,
+                  title: "Broker Auto-Sync (Angel One & Dhan)",
+                  description:
+                    "Connecting Angel One SmartAPI & Dhan for automated 1-click tradebook sync is a Pro feature.",
+                });
+                return;
+              }
+              setShowBrokerSync(true);
+            }}
             className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-surface border border-accent/40 text-accent text-xs font-semibold hover:bg-accent/10 transition-all cursor-pointer shadow-xs"
             title="Auto-Sync Trades from Angel One, Dhan, or CSV"
           >
@@ -555,6 +589,13 @@ export function TradesView({ initialTrades }: { initialTrades: any[] }) {
         allTrades={initialTrades}
         filteredTrades={filteredTrades}
         rate={rate}
+      />
+
+      <ProUpgradeModal
+        open={proModalFeature.open}
+        onClose={() => setProModalFeature((p) => ({ ...p, open: false }))}
+        title={proModalFeature.title}
+        description={proModalFeature.description}
       />
     </div>
   );

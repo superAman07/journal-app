@@ -202,6 +202,27 @@ export async function createTradingGoal(input: {
     return { success: false, message: "Unauthorized. Please sign in." };
   }
 
+  const { getUserEntitlements } = await import("@/lib/services/subscription-service");
+  const { FREE_MAX_ACTIVE_GOALS } = await import("@/lib/config/subscription-plans");
+  const { logUserActivity } = await import("@/lib/services/activity-service");
+
+  const entitlements = await getUserEntitlements(session.user.id);
+  if (!entitlements?.isPro) {
+    const existingGoalsCount = await prisma.tradingGoal.count({
+      where: {
+        userId: session.user.id,
+        status: { not: "ARCHIVED" },
+      },
+    });
+    if (existingGoalsCount >= FREE_MAX_ACTIVE_GOALS) {
+      return {
+        success: false,
+        message:
+          "Free plan allows 1 active compounding goal. Upgrade to Pro to create unlimited goals.",
+      };
+    }
+  }
+
   const startingCapital = Number(input.startingCapital);
   const targetCapital = Number(input.targetCapital);
   const profitPercent = Number(input.profitPercent);
@@ -241,6 +262,7 @@ export async function createTradingGoal(input: {
 
     revalidatePath("/goals");
     revalidatePath("/");
+    logUserActivity(session.user.id, "GOAL_CREATE", created.name);
     return {
       success: true,
       message: "Trading goal created cleanly.",
@@ -436,6 +458,16 @@ export async function recordGoalTradeStep(input: {
   const stepNumber = Math.floor(Number(input.stepNumber));
   if (!Number.isFinite(stepNumber) || stepNumber < 1) {
     return { success: false, message: "Invalid step number." };
+  }
+
+  const { getUserEntitlements } = await import("@/lib/services/subscription-service");
+  const { FREE_MAX_GOAL_STEPS } = await import("@/lib/config/subscription-plans");
+  const entitlements = await getUserEntitlements(session.user.id);
+  if (!entitlements?.isPro && stepNumber > FREE_MAX_GOAL_STEPS) {
+    return {
+      success: false,
+      message: `Free plan supports steps 1–${FREE_MAX_GOAL_STEPS}. Upgrade to Pro to unlock step #${stepNumber} and full compounding schedules.`,
+    };
   }
 
   // Validate linked journal entry & enforce zero-duplicate linking

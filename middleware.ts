@@ -19,7 +19,8 @@ export function middleware(req: NextRequest) {
     pathname.startsWith("/screenshots") ||
     pathname.startsWith("/goals") ||
     pathname.startsWith("/strategies") ||
-    pathname.startsWith("/ai-coach");
+    pathname.startsWith("/ai-coach") ||
+    pathname.startsWith("/console");
 
   if (isProtectedRoute && !token) {
     const loginUrl = new URL("/login", req.url);

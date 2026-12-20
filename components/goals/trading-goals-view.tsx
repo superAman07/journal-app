@@ -22,7 +22,14 @@ import {
   ChevronRight,
   SlidersHorizontal,
   Flag,
+  Lock,
+  Crown,
 } from "lucide-react";
+import { ProUpgradeModal } from "@/components/subscription/pro-upgrade-modal";
+import {
+  FREE_MAX_ACTIVE_GOALS,
+  FREE_MAX_GOAL_STEPS,
+} from "@/lib/config/subscription-plans";
 import {
   buildGoalChecklistAndMetrics,
   formatGoalMoney,
@@ -57,10 +64,21 @@ const PAGE_SIZE = 50;
 export function TradingGoalsView({
   initialGoals,
   linkableTrades,
+  isPro = true,
 }: {
   initialGoals: TradingGoalDTO[];
   linkableTrades: LinkableTradeOption[];
+  isPro?: boolean;
 }) {
+  const [proModalInfo, setProModalInfo] = useState<{
+    open: boolean;
+    title: string;
+    description: string;
+  }>({ open: false, title: "", description: "" });
+  const nonArchivedGoalsCount = useMemo(
+    () => initialGoals.filter((g) => g.status !== "ARCHIVED").length,
+    [initialGoals]
+  );
   const { rate: usdInrRate } = useExchangeRate();
   const [goals, setGoals] = useState<TradingGoalDTO[]>(initialGoals);
   const [statusFilter, setStatusFilter] = useState<"ALL" | GoalStatus>("ACTIVE");
@@ -384,6 +402,15 @@ export function TradingGoalsView({
         <button
           type="button"
           onClick={() => {
+            if (!isPro && goals.filter((g) => g.status !== "ARCHIVED").length >= FREE_MAX_ACTIVE_GOALS) {
+              setProModalInfo({
+                open: true,
+                title: "Unlimited Compounding Goals",
+                description:
+                  "Free plan allows 1 active compounding goal. Upgrade to Pro (₹99/mo) to run unlimited parallel compounding goals.",
+              });
+              return;
+            }
             setEditingGoal(null);
             setShowGoalModal(true);
           }}
@@ -1115,24 +1142,40 @@ export function TradingGoalsView({
                         </td>
                         <td className="py-3 text-right whitespace-nowrap">
                           {!isCompleted && !isMissed && (
-                            <div className="inline-flex items-center gap-1">
+                            !isPro && row.stepNumber > FREE_MAX_GOAL_STEPS ? (
                               <button
                                 type="button"
-                                onClick={() => setRecordTargetRow(row)}
-                                className="px-2 py-1 rounded-lg bg-accent/15 hover:bg-accent/25 text-accent text-[11px] font-semibold cursor-pointer"
+                                onClick={() =>
+                                  setProModalInfo({
+                                    open: true,
+                                    title: `Unlock Step #${row.stepNumber} & Full 1→${summary.requiredTrades} Checklist`,
+                                    description: `Free plan lets you inspect the full plan and log steps 1–${FREE_MAX_GOAL_STEPS}. Upgrade to Pro to record and track all ${summary.requiredTrades} steps to your target!`,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 border border-amber-500/30 text-[11px] font-semibold cursor-pointer"
                               >
-                                Log / Link
+                                <Lock className="h-3 w-3" /> Pro
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => handleQuickComplete(row)}
-                                disabled={busyRowStep === row.stepNumber}
-                                title={`Quick complete at +${activeGoal.profitPercent}%`}
-                                className="px-2 py-1 rounded-lg bg-profit/15 hover:bg-profit/25 text-profit text-[11px] font-semibold cursor-pointer disabled:opacity-50"
-                              >
-                                {busyRowStep === row.stepNumber ? "..." : "✓ Plan"}
-                              </button>
-                            </div>
+                            ) : (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setRecordTargetRow(row)}
+                                  className="px-2 py-1 rounded-lg bg-accent/15 hover:bg-accent/25 text-accent text-[11px] font-semibold cursor-pointer"
+                                >
+                                  Log / Link
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleQuickComplete(row)}
+                                  disabled={busyRowStep === row.stepNumber}
+                                  title={`Quick complete at +${activeGoal.profitPercent}%`}
+                                  className="px-2 py-1 rounded-lg bg-profit/15 hover:bg-profit/25 text-profit text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                                >
+                                  {busyRowStep === row.stepNumber ? "..." : "✓ Plan"}
+                                </button>
+                              </div>
+                            )
                           )}
                         </td>
                       </tr>
@@ -1223,23 +1266,40 @@ export function TradingGoalsView({
                     )}
 
                     {!isCompleted && !isMissed && (
-                      <div className="flex items-center gap-2 pt-1">
+                      !isPro && row.stepNumber > FREE_MAX_GOAL_STEPS ? (
                         <button
                           type="button"
-                          onClick={() => setRecordTargetRow(row)}
-                          className="flex-1 py-1.5 rounded-lg bg-accent/15 text-accent text-[11px] font-bold cursor-pointer"
+                          onClick={() =>
+                            setProModalInfo({
+                              open: true,
+                              title: `Unlock Step #${row.stepNumber} & Full Checklist`,
+                              description: `Free plan supports steps 1–${FREE_MAX_GOAL_STEPS}. Upgrade to Pro to track steps beyond #15.`,
+                            })
+                          }
+                          className="w-full py-1.5 rounded-lg bg-amber-500/15 text-amber-400 border border-amber-500/30 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                         >
-                          Log / Link Trade
+                          <Lock className="h-3.5 w-3.5" />
+                          <span>Unlock Step #{row.stepNumber} with Pro</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleQuickComplete(row)}
-                          disabled={busyRowStep === row.stepNumber}
-                          className="px-3 py-1.5 rounded-lg bg-profit/15 text-profit text-[11px] font-bold cursor-pointer"
-                        >
-                          ✓ Plan
-                        </button>
-                      </div>
+                      ) : (
+                        <div className="flex items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setRecordTargetRow(row)}
+                            className="flex-1 py-1.5 rounded-lg bg-accent/15 text-accent text-[11px] font-bold cursor-pointer"
+                          >
+                            Log / Link Trade
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleQuickComplete(row)}
+                            disabled={busyRowStep === row.stepNumber}
+                            className="px-3 py-1.5 rounded-lg bg-profit/15 text-profit text-[11px] font-bold cursor-pointer"
+                          >
+                            ✓ Plan
+                          </button>
+                        </div>
+                      )
                     )}
                   </div>
                 );
@@ -1359,6 +1419,13 @@ export function TradingGoalsView({
             showToast("error", res.message);
           }
         }}
+      />
+
+      <ProUpgradeModal
+        open={proModalInfo.open}
+        onClose={() => setProModalInfo((p) => ({ ...p, open: false }))}
+        title={proModalInfo.title}
+        description={proModalInfo.description}
       />
     </div>
   );

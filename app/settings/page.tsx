@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { getUserTrades, clearAllUserTrades } from "@/lib/actions/trade-actions";
 import { ExportJournalModal } from "@/components/trades/export-journal-modal";
+import { ProUpgradeModal } from "@/components/subscription/pro-upgrade-modal";
 import { useExchangeRate } from "@/lib/hooks/use-exchange-rate";
 import type {
   BrokerConnectionSummary,
@@ -69,6 +70,8 @@ export default function SettingsPage() {
   const [journalTrades, setJournalTrades] = useState<any[] | null>(null);
   const [loadingJournalTrades, setLoadingJournalTrades] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
+  const [isPro, setIsPro] = useState<boolean>(true);
+  const [showProModal, setShowProModal] = useState(false);
   const [confirmClearStep, setConfirmClearStep] = useState(false);
   const [clearingHistory, setClearingHistory] = useState(false);
   const [historyNotice, setHistoryNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -108,9 +111,21 @@ export default function SettingsPage() {
 
     loadBrokers();
     loadJournalTrades();
+    fetch("/api/subscription")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.entitlements && typeof d.entitlements.isPro === "boolean") {
+          setIsPro(d.entitlements.isPro);
+        }
+      })
+      .catch(() => {});
   }, [loadBrokers, loadJournalTrades]);
 
   const handleOpenExport = async () => {
+    if (!isPro) {
+      setShowProModal(true);
+      return;
+    }
     if (journalTrades === null) {
       await loadJournalTrades();
     }
@@ -872,6 +887,13 @@ export default function SettingsPage() {
         onClose={() => setShowExportModal(false)}
         allTrades={journalTrades || []}
         rate={rate}
+      />
+
+      <ProUpgradeModal
+        open={showProModal}
+        onClose={() => setShowProModal(false)}
+        title="Full Multi-Format Export (Pro)"
+        description="Exporting complete trade backups to Excel (.xlsx), CSV, PDF, and JSON requires a TradingOS Pro plan."
       />
     </div>
   );

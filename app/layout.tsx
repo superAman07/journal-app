@@ -7,6 +7,11 @@ import { MobileNav } from "@/components/layout/mobile-nav";
 import { Providers } from "@/components/providers/providers";
 import { CommandPalette } from "@/components/ui/command-palette";
 import { TraderGuardrail } from "@/components/guardrail/trader-guardrail";
+import { auth } from "@/lib/auth";
+import {
+  getFounderDeskPath,
+  getUserEntitlements,
+} from "@/lib/services/subscription-service";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -29,21 +34,28 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const session = await auth();
+  const entitlements = session?.user?.id
+    ? await getUserEntitlements(session.user.id)
+    : null;
+  const isPro = entitlements?.isPro ?? false;
+  const founderPath = getFounderDeskPath(session?.user?.email);
+
   return (
     <html lang="en" className={inter.variable} suppressHydrationWarning data-scroll-behavior="smooth">
       <body className="min-h-screen flex overflow-x-hidden">
         <Providers>
           {/* Desktop Sidebar */}
-          <Sidebar />
+          <Sidebar isPro={isPro} founderPath={founderPath} />
 
           {/* Main Content Area */}
           <div className="flex-1 flex flex-col min-w-0 max-w-full min-h-screen overflow-x-hidden">
-            <Header />
+            <Header isPro={isPro} founderPath={founderPath} />
             <main className="flex-1 px-2.5 py-2.5 sm:px-4 sm:py-5 md:px-6 md:py-6 lg:px-8 lg:py-8 overflow-y-auto overflow-x-hidden has-bottom-nav lg:pb-8">
               <div className="max-w-6xl mx-auto w-full min-w-0 page-enter">
                 {children}
@@ -52,7 +64,7 @@ export default function RootLayout({
           </div>
 
           {/* Mobile Bottom Navigation */}
-          <MobileNav />
+          <MobileNav isPro={isPro} founderPath={founderPath} />
 
           {/* Global Command Palette (Ctrl+K) */}
           <CommandPalette />

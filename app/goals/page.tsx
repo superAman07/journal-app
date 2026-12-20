@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { auth } from "@/lib/auth";
+import { getUserEntitlements } from "@/lib/services/subscription-service";
 import { getUserTradingGoals } from "@/lib/actions/goal-actions";
 import { TradingGoalsView } from "@/components/goals/trading-goals-view";
 
@@ -11,7 +13,16 @@ export const metadata: Metadata = {
 };
 
 export default async function TradingGoalsPage() {
-  const { goals, linkableTrades } = await getUserTradingGoals();
+  const [session, goalsData] = await Promise.all([auth(), getUserTradingGoals()]);
+  const entitlements = session?.user?.id
+    ? await getUserEntitlements(session.user.id)
+    : null;
 
-  return <TradingGoalsView initialGoals={goals} linkableTrades={linkableTrades} />;
+  return (
+    <TradingGoalsView
+      initialGoals={goalsData.goals}
+      linkableTrades={goalsData.linkableTrades}
+      isPro={entitlements?.isPro ?? false}
+    />
+  );
 }

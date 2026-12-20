@@ -13,6 +13,11 @@ import {
   buildCompactBacktestMemoryContent,
   extractInlineMemoryTags,
 } from "@/lib/services/ai-brain-service";
+import {
+  getUserEntitlements,
+  consumeFreeAIQuotaOnSuccess,
+} from "@/lib/services/subscription-service";
+import { logUserActivity } from "@/lib/services/activity-service";
 
 export const maxDuration = 60;
 
@@ -31,6 +36,23 @@ export async function POST(req: Request) {
     const session = await auth();
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const entitlements = await getUserEntitlements(session.user.id);
+    if (!entitlements) {
+      return NextResponse.json({ error: "User account not found" }, { status: 401 });
+    }
+
+    if (!entitlements.isPro && entitlements.quota.isCooldown) {
+      return NextResponse.json(
+        {
+          error:
+            "Free 24-hour AI chat limit reached (3/3 used). Upgrade to Pro for unlimited AI Coach messages or wait for your cooldown reset.",
+          code: "AI_COOLDOWN_REACHED",
+          quota: entitlements.quota,
+        },
+        { status: 402 }
+      );
     }
 
     const body = await req.json();
@@ -195,6 +217,15 @@ export async function POST(req: Request) {
       await Promise.allSettled(memoryTasks);
     }
 
+    // IMPORTANT: Deduct Free-tier AI quota ONLY AFTER a valid AI response succeeded.
+    // Provider errors/unavailable states NEVER consume user chats.
+    const updatedQuota = await consumeFreeAIQuotaOnSuccess(session.user.id);
+    logUserActivity(
+      session.user.id,
+      "AI_CHAT",
+      `${resolvedAgent.profile.name} (${response.provider})`
+    );
+
     return NextResponse.json({
       success: true,
       message: cleanedContent,
@@ -205,6 +236,7 @@ export async function POST(req: Request) {
       agentName: `${resolvedAgent.profile.badgeEmoji} ${resolvedAgent.profile.name}`,
       autoRouted: resolvedAgent.autoRouted,
       capturedMemories: savedMemoryTitles,
+      quota: updatedQuota,
     });
   } catch (error: any) {
     console.error("[POST /api/ai/chat] Error:", error);

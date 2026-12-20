@@ -21,6 +21,7 @@ import {
   LogOut,
   Layers,
   Target,
+  Crown,
 } from "lucide-react";
 import { useState } from "react";
 import { Logo } from "@/components/ui/logo";
@@ -52,7 +53,13 @@ const NAV_SECTIONS = [
   },
 ];
 
-export function Sidebar() {
+export function Sidebar({
+  isPro = false,
+  founderPath = null,
+}: {
+  isPro?: boolean;
+  founderPath?: string | null;
+} = {}) {
   const pathname = usePathname();
   const { data: session } = useSession();
   const [collapsed, setCollapsed] = useState(false);
@@ -123,6 +130,58 @@ export function Sidebar() {
             </div>
           </div>
         ))}
+
+        {/* Upgrade / Founder Console System Links */}
+        <div className="mt-5">
+          {!collapsed && (
+            <div className="px-5 mb-1.5">
+              <span className="text-[10px] font-semibold uppercase tracking-widest text-dim">
+                Membership
+              </span>
+            </div>
+          )}
+          <div className={collapsed ? "px-1.5 space-y-0.5" : "px-2.5 space-y-0.5"}>
+            <Link
+              href="/pricing"
+              title={collapsed ? (isPro ? "Pro Membership" : "Upgrade to Pro") : undefined}
+              className={`flex items-center gap-2.5 rounded-xl transition-all duration-150 group relative cursor-pointer ${
+                collapsed ? "h-10 w-10 mx-auto justify-center" : "px-3 py-2"
+              } ${
+                pathname.startsWith("/pricing")
+                  ? "bg-accent-muted text-accent font-semibold"
+                  : isPro
+                  ? "text-emerald-400 hover:bg-elevated"
+                  : "bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 font-semibold border border-amber-500/20"
+              }`}
+            >
+              <Crown className="h-4.5 w-4.5 shrink-0" />
+              {!collapsed && (
+                <span className="text-[13px] truncate">
+                  {isPro ? "Pro Plan Active" : "Upgrade to Pro"}
+                </span>
+              )}
+            </Link>
+
+            {founderPath && (
+              <Link
+                href={founderPath}
+                title={collapsed ? "Founder Console" : undefined}
+                className={`flex items-center gap-2.5 rounded-xl transition-all duration-150 group relative cursor-pointer ${
+                  collapsed ? "h-10 w-10 mx-auto justify-center" : "px-3 py-2"
+                } ${
+                  pathname.startsWith("/console")
+                    ? "bg-amber-500/20 text-amber-300 font-semibold"
+                    : "text-amber-300/90 hover:text-amber-300 hover:bg-amber-500/10"
+                }`}
+              >
+                <ShieldCheck className="h-4.5 w-4.5 shrink-0" />
+                {!collapsed && (
+                  <span className="text-[13px] truncate">Founder Console</span>
+                )}
+              </Link>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* Collapse controls — NO border lines */}

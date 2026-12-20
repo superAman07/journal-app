@@ -23,6 +23,7 @@ import {
   User as UserIcon,
   Layers,
   Target,
+  Crown,
 } from "lucide-react";
 
 const MAIN_TABS = [
@@ -40,7 +41,13 @@ const MORE_ITEMS = [
   { label: "Settings", href: "/settings", icon: Settings },
 ];
 
-export function MobileNav() {
+export function MobileNav({
+  isPro = false,
+  founderPath = null,
+}: {
+  isPro?: boolean;
+  founderPath?: string | null;
+} = {}) {
   const pathname = usePathname();
   const router = useRouter();
   const { data: session } = useSession();
@@ -113,6 +120,34 @@ export function MobileNav() {
                   </Link>
                 );
               })}
+
+              <Link
+                href="/pricing"
+                onClick={() => setMoreOpen(false)}
+                className={`flex flex-col items-center gap-1.5 p-4 rounded-xl transition-all cursor-pointer ${
+                  pathname.startsWith("/pricing")
+                    ? "bg-accent-muted text-accent font-bold border border-accent/20"
+                    : isPro
+                    ? "text-emerald-400 hover:bg-elevated"
+                    : "text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 font-semibold"
+                }`}
+              >
+                <Crown className="h-5 w-5" />
+                <span className="text-[11px] font-medium">
+                  {isPro ? "Pro Plan" : "Upgrade Pro"}
+                </span>
+              </Link>
+
+              {founderPath && (
+                <Link
+                  href={founderPath}
+                  onClick={() => setMoreOpen(false)}
+                  className="flex flex-col items-center gap-1.5 p-4 rounded-xl transition-all cursor-pointer text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 font-semibold"
+                >
+                  <ShieldCheck className="h-5 w-5" />
+                  <span className="text-[11px] font-medium">Founder Desk</span>
+                </Link>
+              )}
 
               {session?.user ? (
                 <button

@@ -7,27 +7,37 @@ datasource db {
 }
 
 model User {
-  id            String    @id @default(cuid())
-  name          String?
-  email         String?   @unique
-  emailVerified DateTime?
-  image         String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id                    String    @id @default(cuid())
+  name                  String?
+  email                 String?   @unique
+  emailVerified         DateTime?
+  image                 String?
+  role                  String    @default("USER") // USER, VIP_ADMIN
+  subscriptionPlan      String    @default("FREE") // FREE, MONTHLY, HALF_YEARLY, YEARLY, LIFETIME
+  subscriptionStatus    String    @default("ACTIVE") // ACTIVE, EXPIRED, CANCELLED
+  subscriptionStartedAt DateTime?
+  subscriptionExpiresAt DateTime?
+  aiQuotaUsed           Int       @default(0)
+  aiQuotaWindowStart    DateTime?
+  lastActiveAt          DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
-  accounts       Account[]
-  sessions       Session[]
-  trades         Trade[]
-  strategies     Strategy[]
-  tradingRules   TradingRule[]
-  weeklyReviews  WeeklyReview[]
-  monthlyReviews MonthlyReview[]
-  yearlyReviews  YearlyReview[]
-  goals          Goal[]
-  aiInsights        AIInsight[]
-  savedAIChats      SavedAIChat[]
-  brokerConnections BrokerConnection[]
-  tradingGoals      TradingGoal[]
+  accounts           Account[]
+  sessions           Session[]
+  trades             Trade[]
+  strategies         Strategy[]
+  tradingRules       TradingRule[]
+  weeklyReviews      WeeklyReview[]
+  monthlyReviews     MonthlyReview[]
+  yearlyReviews      YearlyReview[]
+  goals              Goal[]
+  aiInsights         AIInsight[]
+  savedAIChats       SavedAIChat[]
+  brokerConnections  BrokerConnection[]
+  tradingGoals       TradingGoal[]
+  paymentRequests    SubscriptionPaymentRequest[]
+  activityLogs       UserActivityLog[]
 
   @@map("users")
 }
@@ -415,4 +425,52 @@ model GoalTrade {
   @@index([goalId, stepNumber])
   @@index([userId])
   @@map("goal_trades")
+}
+
+// Manual UPI / Gateway-Ready Subscription Payment Verification Requests
+model SubscriptionPaymentRequest {
+  id          String    @id @default(cuid())
+  userId      String
+  plan        String    // MONTHLY, HALF_YEARLY, YEARLY
+  amountInr   Int
+  utrNumber   String
+  payerUpiId  String?
+  notes       String?   @db.Text
+  status      String    @default("PENDING") // PENDING, APPROVED, REJECTED
+  reviewedBy  String?
+  reviewedAt  DateTime?
+  adminNote   String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([utrNumber])
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@map("subscription_payment_requests")
+}
+
+// User Activity Audit Trail for Founder Console Monitoring
+model UserActivityLog {
+  id        String   @id @default(cuid())
+  userId    String
+  action    String   // LOGIN, AI_CHAT, TRADE_CREATE, GOAL_CREATE, BROKER_SYNC, EXPORT_JOURNAL, UPGRADE_REQUEST, ADMIN_GRANT
+  detail    String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+  @@map("user_activity_logs")
+}
+
+// Platform Settings (Configurable UPI ID, Payee Name, Payment Mode)
+model PlatformSetting {
+  key       String   @id
+  value     String   @db.Text
+  updatedAt DateTime @updatedAt
+
+  @@map("platform_settings")
 }

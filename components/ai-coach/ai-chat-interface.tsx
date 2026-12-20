@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useMemo } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   Send,
@@ -27,7 +28,13 @@ import {
   Copy,
   FileSpreadsheet,
   Pin,
+  Clock,
+  Crown,
 } from "lucide-react";
+import {
+  AIQuotaState,
+  formatRemainingDuration,
+} from "@/lib/config/subscription-plans";
 import { FormattedMessage } from "./formatted-message";
 import { ReportCard } from "./report-card";
 import { saveChatToDB, saveChatChunkToDB, deleteSavedChatFromDB } from "@/lib/actions/ai-chat-actions";
@@ -75,6 +82,8 @@ interface AIChatInterfaceProps {
   initialSavedChats?: SavedChatSession[];
   currentUserId?: string;
   currentUserName?: string;
+  isPro?: boolean;
+  initialQuota?: AIQuotaState | null;
 }
 
 interface Message {
@@ -162,7 +171,16 @@ export function AIChatInterface({
   initialSavedChats = [],
   currentUserId = "",
   currentUserName = "",
+  isPro = true,
+  initialQuota = null,
 }: AIChatInterfaceProps) {
+  const [quota, setQuota] = useState<AIQuotaState | null>(initialQuota);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    if (isPro || !quota?.isCooldown) return;
+    const id = setInterval(() => setNowTick(Date.now()), 30000);
+    return () => clearInterval(id);
+  }, [isPro, quota?.isCooldown]);
   const traderFirstName = (currentUserName || "").trim().split(/\s+/)[0] || "";
   const [selectedAgent, setSelectedAgent] = useState<AIAgentId>("auto");
   const [activeTab, setActiveTab] = useState<"chat" | "report">("chat");
@@ -1282,7 +1300,14 @@ export function AIChatInterface({
       const data = await res.json();
 
       if (!res.ok) {
+        if (data?.quota) {
+          setQuota(data.quota);
+        }
         throw new Error(data.error || "Failed to reach AI mentor");
+      }
+
+      if (data?.quota) {
+        setQuota(data.quota);
       }
 
       stageTimerRef.current.forEach(clearTimeout);
@@ -1626,6 +1651,41 @@ export function AIChatInterface({
             </button>
           </div>
 
+          {!isPro && quota && !quota.isUnlimited && (
+            <Link
+              href="/pricing"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-bold border transition-colors shrink-0 ${
+                quota.isCooldown
+                  ? "bg-amber-500/15 border-amber-500/40 text-amber-300"
+                  : quota.remaining === 1
+                  ? "bg-rose-500/10 border-rose-500/30 text-rose-300"
+                  : "bg-surface border-border-solid text-soft hover:border-amber-500/40"
+              }`}
+              title="Free tier includes 3 valid AI chats per 24 hours. Provider errors do not count against your limit."
+            >
+              {quota.isCooldown ? (
+                <>
+                  <Clock className="h-3 w-3 text-amber-400" />
+                  <span>
+                    0/3 · Reset{" "}
+                    {quota.resetAtIso
+                      ? formatRemainingDuration(
+                          Math.max(0, new Date(quota.resetAtIso).getTime() - nowTick)
+                        )
+                      : "24h"}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Crown className="h-3 w-3 text-amber-400" />
+                  <span>
+                    {quota.remaining}/{quota.limit} Free Left
+                  </span>
+                </>
+              )}
+            </Link>
+          )}
+
           {/* Mobile-Only Actions Row (Save, Saved, New) */}
           {activeTab === "chat" && (
             <div className="flex items-center gap-1 sm:hidden min-w-0 flex-wrap justify-end">
@@ -1906,7 +1966,7 @@ export function AIChatInterface({
 
       {activeTab === "report" ? (
         <div className="flex-1 overflow-y-auto">
-          <ReportCard />
+          <ReportCard isPro={isPro} />
         </div>
       ) : (
         <>
@@ -2501,6 +2561,32 @@ export function AIChatInterface({
           )}
 
           {/* Attached Excel / Backtest File Preview Card */}
+          {!isPro && quota && !quota.isUnlimited && quota.isCooldown && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 sm:p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs">
+              <div className="flex items-center gap-2 text-amber-200">
+                <Clock className="h-4 w-4 text-amber-400 shrink-0" />
+                <span>
+                  Daily 3/3 free AI messages used. Next reset in{" "}
+                  <strong>
+                    {quota.resetAtIso
+                      ? formatRemainingDuration(
+                          Math.max(0, new Date(quota.resetAtIso).getTime() - nowTick)
+                        )
+                      : "24h"}
+                  </strong>{" "}
+                  (provider errors never consume your chats).
+                </span>
+              </div>
+              <Link
+                href="/pricing"
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] shrink-0 transition-colors"
+              >
+                <Crown className="h-3.5 w-3.5" />
+                Unlock Unlimited (₹99/mo)
+              </Link>
+            </div>
+          )}
+
           {attachedFile && (
             <div className="flex items-center justify-between p-2 sm:p-2.5 rounded-lg sm:rounded-xl bg-profit/10 border border-profit/35 text-xs animate-in fade-in slide-in-from-bottom-2 shadow-xs">
               <div

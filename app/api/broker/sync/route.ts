@@ -21,6 +21,8 @@ import {
   isSupportedBroker,
   SupportedBroker,
 } from "@/lib/services/broker-connection-service";
+import { getUserEntitlements } from "@/lib/services/subscription-service";
+import { logUserActivity } from "@/lib/services/activity-service";
 
 export const maxDuration = 30;
 
@@ -84,6 +86,19 @@ export async function POST(req: Request) {
     if (!isSupportedBroker(broker)) {
       return NextResponse.json({ error: "Unsupported broker or method." }, { status: 400 });
     }
+
+    const entitlements = await getUserEntitlements(userId);
+    if (!entitlements?.isPro) {
+      return NextResponse.json(
+        {
+          error: "Broker Auto-Sync (Angel One & Dhan) requires a Pro plan.",
+          code: "PRO_REQUIRED",
+        },
+        { status: 403 }
+      );
+    }
+
+    logUserActivity(userId, "BROKER_SYNC", broker);
 
     const { creds, fromDb, hasIncomingUpdates } = await resolveBrokerCredentials(
       userId,

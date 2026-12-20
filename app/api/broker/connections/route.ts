@@ -6,6 +6,7 @@ import {
   deleteBrokerConnection,
   isSupportedBroker,
 } from "@/lib/services/broker-connection-service";
+import { getUserEntitlements } from "@/lib/services/subscription-service";
 
 export async function GET() {
   try {
@@ -30,6 +31,17 @@ export async function POST(req: Request) {
     const session = await auth();
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const entitlements = await getUserEntitlements(session.user.id);
+    if (!entitlements?.isPro) {
+      return NextResponse.json(
+        {
+          error: "Broker Auto-Sync is a Pro feature. Upgrade to connect Angel One or Dhan.",
+          code: "PRO_REQUIRED",
+        },
+        { status: 403 }
+      );
     }
 
     const body = await req.json();

@@ -2,14 +2,20 @@
 
 import Link from "next/link";
 import { useSession, signOut } from "next-auth/react";
-import { Plus, Sparkles, User, LogOut, ShieldCheck } from "lucide-react";
+import { Plus, Sparkles, User, LogOut, ShieldCheck, Crown } from "lucide-react";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { LiveTicker } from "@/components/layout/live-ticker";
 import { Logo } from "@/components/ui/logo";
 import { isVipFounder } from "@/lib/auth/permissions";
 import { clearAllCoachStorage } from "@/lib/utils/ai-storage";
 
-export function Header() {
+export function Header({
+  isPro = false,
+  founderPath = null,
+}: {
+  isPro?: boolean;
+  founderPath?: string | null;
+} = {}) {
   const { data: session } = useSession();
 
   return (
@@ -47,15 +53,25 @@ export function Header() {
 
         {session?.user ? (
           <>
-            {isVipFounder(session.user.email) && (
-              <span
-                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase tracking-wider bg-amber-500/10 text-amber-500 dark:text-amber-400 border border-amber-500/30 select-none shadow-[0_0_12px_rgba(245,158,11,0.12)]"
-                title="Founder VIP: 100% Lifetime Unrestricted Access"
+            {isVipFounder(session.user.email) ? (
+              <Link
+                href={founderPath || "/pricing"}
+                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase tracking-wider bg-amber-500/10 text-amber-500 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-500/20 select-none shadow-[0_0_12px_rgba(245,158,11,0.12)]"
+                title="Open Private Founder Console"
               >
                 <span>👑</span>
                 <span>VIP Founder</span>
-              </span>
-            )}
+              </Link>
+            ) : !isPro ? (
+              <Link
+                href="/pricing"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30 hover:bg-amber-500/25 transition-colors"
+                title="Upgrade to TradingOS Pro"
+              >
+                <Crown className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Go Pro</span>
+              </Link>
+            ) : null}
 
             <Link
               href="/trades/new"

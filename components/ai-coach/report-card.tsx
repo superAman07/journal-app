@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import {
   FileText,
@@ -16,6 +17,8 @@ import {
   Award,
   AlertTriangle,
   ChevronDown,
+  Crown,
+  Sparkles,
 } from "lucide-react";
 import { FormattedMessage } from "@/components/ai-coach/formatted-message";
 import { formatAggregatedPnl } from "@/lib/utils/currency";
@@ -52,7 +55,7 @@ interface ReportData {
   dateRange?: { start: string; end: string };
 }
 
-export function ReportCard() {
+export function ReportCard({ isPro = true }: { isPro?: boolean } = {}) {
   const [period, setPeriod] = useState<ReportPeriod>("week");
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<ReportData | null>(null);
@@ -85,6 +88,33 @@ export function ReportCard() {
   const m = data?.metrics;
   const disciplineRate =
     m && m.total > 0 ? ((m.rulesFollowed / m.total) * 100).toFixed(0) : "—";
+
+  if (!isPro) {
+    return (
+      <div className="card p-8 sm:p-12 text-center space-y-4 rounded-2xl border border-amber-500/30 bg-card shadow-sm max-w-xl mx-auto mt-4">
+        <div className="mx-auto h-14 w-14 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center">
+          <Crown className="h-7 w-7 text-amber-400" />
+        </div>
+        <div className="space-y-1.5">
+          <h3 className="text-lg font-bold text-clean">
+            AI Trading Report Cards Require Pro
+          </h3>
+          <p className="text-xs sm:text-sm text-muted leading-relaxed">
+            Unlock Weekly, Monthly, and 12-Month AI performance report cards with automated discipline scoring, streak diagnosis, and actionable coaching plans starting at ₹99/month.
+          </p>
+        </div>
+        <div className="pt-2">
+          <Link
+            href="/pricing"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition-colors"
+          >
+            <Sparkles className="h-4 w-4" />
+            Upgrade to Pro (₹99+)
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">
